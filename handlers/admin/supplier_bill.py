@@ -8,7 +8,7 @@ from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 import config
-from utils import supplier_bills as sb
+from utils import funds, supplier_bills as sb
 from utils.busy import run
 
 NO_RIGHT = ('⛔ Банк не дал создать платёжку: у ключа API нет разрешения «Создание платежей на подпись» '
@@ -40,7 +40,7 @@ async def pp(query: CallbackQuery, state: FSMContext):
                                    'реквизиты текстом: название, ИНН, КПП, р/с, БИК, к/с' + (', сумму' if 'сумма' in lack else '') + '.')
         return
     m = InlineKeyboardMarkup(row_width=2).row(_b('✅ Создать в банке', f'sb_go_{bid}'), _b('🚫 Отмена', 'pdk'))
-    await query.message.answer(sb.preview(rec), reply_markup=m)
+    await query.message.answer(sb.preview(rec) + funds.line(rec), reply_markup=m)
 
 
 async def got_req(message: Message, state: FSMContext):
@@ -68,7 +68,7 @@ async def got_req(message: Message, state: FSMContext):
         await message.answer(f'Всё ещё не хватает: {", ".join(lack)}. Нажмите «🏦 Платёжка на подпись» ещё раз.')
         return
     m = InlineKeyboardMarkup(row_width=2).row(_b('✅ Создать в банке', f'sb_go_{bid}'), _b('🚫 Отмена', 'pdk'))
-    await message.answer(sb.preview(rec), reply_markup=m)
+    await message.answer(sb.preview(rec) + funds.line(rec), reply_markup=m)
 
 
 async def go(query: CallbackQuery):
@@ -77,8 +77,11 @@ async def go(query: CallbackQuery):
     bid = query.data.split('_')[-1]
     rec = sb.get(bid)
     await query.answer()
+    fund, acc = funds.pick(rec)  # 10.12: платёжка с нужного фонда (налог/ЗП/услуги), а не всегда с основного
     try:
-        acc, _ = await run(tochka.account)
+        if not acc:  # фонд не настроен в config — как раньше, с основного расчётного
+            acc, _ = await run(tochka.account)
+            fund = 'основной расчётный'
         rid, url = await run(tochka.for_sign, sb.body(rec, acc))
     except requests.HTTPError as e:
         code = e.response.status_code if e.response is not None else 0
@@ -89,8 +92,9 @@ async def go(query: CallbackQuery):
     except Exception as e:
         await query.message.answer(f'Не получилось создать платёжку: {type(e).__name__} {str(e)[:200]}')
         return
-    sb.put(bid, status='to_sign', request_id=rid, url=url)
-    await query.message.answer('🏦 Платёжка создана в интернет-банке Точки и ждёт вашей подписи'
+    sb.put(bid, status='to_sign', request_id=rid, url=url, fund=fund)
+    await query.message.answer(f'🏦 Платёжка создана в интернет-банке Точки и ждёт вашей подписи'
+                               + (f' (списание с фонда «{fund}»)' if fund else '')
                                + (f':\n{url}' if url else ' (раздел «Платежи» → «На подпись»).')
                                + '\nКогда деньги уйдут — бот увидит списание в выписке.')
 
