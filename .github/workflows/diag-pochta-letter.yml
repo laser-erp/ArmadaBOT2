@@ -1,0 +1,86 @@
+name: ДИАГ — письмо в «Почта Бизнес» (только чтение)
+
+# 1.12: «в ЛК Почты нет отправления» — что API знает о треке и партии. Ключи не печатаем, ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      track: { description: 'Трек', default: '80204028171018' }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", TRACK: "${{ github.event.inputs.track }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 "TRACK=$TRACK bash -s" <<'SH'
+          cd /root/armada-bot && venv/bin/python - <<"PY"
+          import json, os
+          from utils import pochta_otpravka as po
+          t = os.environ["TRACK"]
+          for path in (f"/1.0/shipment/search?query={t}", "/1.0/batch/1", "/1.0/batch?mailType=LETTER", f"/1.0/backlog/search?query={t}"):
+              try:
+                  r = po._call("GET", path)
+                  d = r.json()
+                  keep = ("id", "barcode", "payment-method", "notice-payment-method", "batch-name", "batch-status", "batch-status-date", "order-num", "mail-type", "mail-category",
+                          "postoffice-code", "postoffice-address", "list-number", "index-to", "street-to", "house-to", "letter-to",
+                          "room-to", "office-to", "recipient-name", "human-operation-name", "last-oper-type", "shipment-count")
+                  def cut(x):
+                      return {k: x.get(k) for k in keep if k in x} if isinstance(x, dict) else x
+                  out = [cut(x) for x in d] if isinstance(d, list) else cut(d)
+                  print("==", path, json.dumps(out, ensure_ascii=False)[:1500])
+              except Exception as e:
+                  print("==", path, "ошибка", str(e)[:300])
+          oid = 2464521279
+          try:
+              d = po._call("GET", f"/1.0/shipment/{oid}").json()
+              print("== заказ", json.dumps({k: d.get(k) for k in ("envelope-type", "mail-type", "mail-category", "mass", "postoffice-code",
+                    "index-to", "region-to", "place-to", "street-to", "house-to", "letter-to", "office-to", "room-to",
+                    "recipient-name", "given-name", "surname", "inventory", "address-type-to", "payment-method", "sender-name")},
+                    ensure_ascii=False))
+          except Exception as e:
+              print("== заказ ошибка", str(e)[:300])
+          for path, params in ((f"/1.0/forms/{oid}/forms", {}), (f"/1.0/forms/{oid}/forms", {"print-type": "PAPER"}),
+                               (f"/1.0/forms/{oid}/forms", {"print-type": "THERMO"}), ("/1.0/forms/1/f103pdf", {}),
+                               ("/1.0/forms/1/zip-all", {})):
+              try:
+                  r = po._call("GET", path, params=params)
+                  print("== бланк", path, params, r.status_code, r.headers.get("Content-Type"), len(r.content), r.content[:8])
+              except Exception as e:
+                  print("== бланк", path, params, "ошибка", str(e)[:250].replace(chr(10), " "))
+          print("== brand", sorted(os.listdir("files/brand")) if os.path.isdir("files/brand") else "нет папки files/brand")
+          from utils import bank_store
+          for k, d in bank_store.load("docs").items():
+              if str(d.get("track_id")) in ("15", "16", "17") or k in ("t15", "t16", "t17"):
+                  print("== doc", k, {x: d.get(x) for x in ("track_id", "bill", "act", "bill_no", "name")})
+          try:
+              import pymupdf
+              from utils import tochka, pdf_brand
+              code = bank_store.load("state").get("code")
+              d = next((d for k, d in bank_store.load("docs").items() if d.get("bill")), None)
+              if d:
+                  raw = tochka.pdf("bill", code, d["bill"])
+                  doc = pymupdf.open(stream=raw, filetype="pdf")
+                  pg = doc[-1]
+                  print("== банк PDF: картинок на последней странице", len(pg.get_image_info()), [tuple(round(v) for v in i["bbox"]) for i in pg.get_image_info()])
+                  for w in ("Исполнитель", "Получатель:", "Руководитель", "Поставщик"):
+                      print("   слово", w, [tuple(round(v) for v in r) for r in pg.search_for(w)])
+                  out = pymupdf.open(stream=pdf_brand.apply(raw, "bill"), filetype="pdf")
+                  print("== после apply: картинок", len(out[-1].get_image_info()), [tuple(round(v) for v in i["bbox"]) for i in out[-1].get_image_info()])
+                  print("== размер страницы", tuple(round(v) for v in pg.rect))
+                  for blk in pg.get_text("blocks"):
+                      if blk[1] > 380:
+                          print("   текст", tuple(round(v) for v in blk[:4]), blk[4].replace(chr(10), " | ")[:90])
+                  ra = tochka.pdf("act", code, d["act"]) if d.get("act") else None
+                  if ra:
+                      pa = pymupdf.open(stream=ra, filetype="pdf")[-1]
+                      print("== АКТ картинок", [tuple(round(v) for v in i["bbox"]) for i in pa.get_image_info()], "размер", tuple(round(v) for v in pa.rect))
+                      for blk in pa.get_text("blocks"):
+                          if blk[1] > 300:
+                              print("   акт", tuple(round(v) for v in blk[:4]), blk[4].replace(chr(10), " | ")[:90])
+          except Exception as e:
+              print("== банк PDF ошибка", str(e)[:300])
+          PY
+          SH

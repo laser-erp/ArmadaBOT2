@@ -1,0 +1,40 @@
+name: Статьи списаний р/с по ответу Евгения (2.12)
+
+# Евгений 2.12: 19.11 Кисолово 3 341,67 — топливо («1 - да»); 27.11 банкомат 34 700 — «я снял, записать как ЗП Наволоцкого»;
+# 02.12 950 «лицензионное вознаграждение … тариф Начало» — РКО → «Комиссия банка». Пишем статью в «Расчётный счёт» и в
+# запись бота; правило на будущее — только для АЗС (банкомат и комиссии правилами по получателю не запоминаем).
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 90 venv/bin/python - <<"PY"
+          from utils import bank_store, spend
+          from gs import spend_sheet
+          seen = bank_store.load("spend")
+          def find(test):
+              return [(k, r) for k, r in seen.items() if test(r)]
+          kis = find(lambda r: "KISSOLOVO" in str(r.get("purpose", "")).upper() and abs(float(r["amount"]) - 3341.67) < 0.01)
+          atm = find(lambda r: "VB24" in str(r.get("purpose", "")) and abs(float(r["amount"]) - 34700) < 0.01)
+          fee = find(lambda r: "лицензионного вознаграждения" in str(r.get("purpose", "")) and abs(float(r["amount"]) - 950) < 0.01)
+          print("нашёл:", len(kis), len(atm), len(fee))
+          for k, r in kis:
+              print("Кисолово:", spend.answer(r["n"], "Топливо").get("cat"))
+          seen = bank_store.load("spend")
+          for k, r in atm + fee:
+              r = seen[k]
+              r["cat"], r["ask"], r["by_admin"] = ("Зарплата" if r in [x for _, x in atm] or "VB24" in str(r.get("purpose")) else "Комиссия банка"), False, True
+              spend_sheet.set_cat(r["row"], r["cat"], "ЗП Наволоцкий Е.Н." if r["cat"] == "Зарплата" else "")
+              seen[k] = r
+              print(r["row"], r["cat"])
+          bank_store.save("spend", seen)
+          PY
+          ' </dev/null

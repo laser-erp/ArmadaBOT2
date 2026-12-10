@@ -1,0 +1,29 @@
+name: СЕРВЕР — поднять бота, если не запущен (после правки config.py)
+
+# 8.12: прошлый запуск (server-admin-remove) убил собственную ssh-сессию вместе с ботом (pgrep совпал с командой ssh).
+# Здесь проверяем процесс по шаблону [v]env… и запускаем бота, если его нет. Только вручную.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          cat > /tmp/ensure.sh <<'SH'
+          B=/root/armada-bot; cd $B || exit 1
+          alive() { for p in $(pgrep -f "[v]env/bin/python -u bot.py"); do [ "$(readlink /proc/$p/cwd)" = "$B" ] && return 0; done; return 1; }
+          if alive; then echo "бот уже работает"; else
+            L0=$(wc -l < bot.log)
+            setsid -f bash -c "cd $B && exec env PYTHONUNBUFFERED=1 venv/bin/python -u bot.py >> bot.log 2>&1 < /dev/null" < /dev/null > /dev/null 2>&1
+            sleep 15
+            if alive && ! tail -n +$L0 bot.log | grep -aq Traceback; then echo "✅ бот запущен"; else echo "❌ не поднялся"; tail -n +$L0 bot.log | tail -20; fi
+          fi
+          venv/bin/python -c "import config; print('admin:', list(config.admin))"
+          SH
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/ensure.sh root@206.223.248.118:/tmp/armada_ensure.sh
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 'bash /tmp/armada_ensure.sh' </dev/null 2>&1 | grep -v -i "token\|password"

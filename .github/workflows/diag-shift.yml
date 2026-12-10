@@ -1,0 +1,25 @@
+name: ДИАГ — смены и заказы водителей (только чтение)
+
+# 1.12: «когда я смену успел закрыть?» — смены и заказы за последние дни из базы, время по базе. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            echo "---- водители"; sudo -u postgres psql -d bot_ride -c "select user_id, username, status from rider"; sudo -u postgres psql -d bot_ride -c "select number, eto from cars"
+            echo "---- водитель 5803525583 — админ?"; cd /root/armada-bot && venv/bin/python -c "import config; print(\"да\" if 5803525583 in config.admin else \"нет\", \"админов:\", len(config.admin))"
+            echo "---- смены (последние 8)"
+            sudo -u postgres psql -d bot_ride -c "select id, user_id, start_time, end_time, mileage from shift order by id desc limit 8"
+            echo "---- заказы (последние 6)"
+            sudo -u postgres psql -d bot_ride -c "select id, user_id, status, time, time_start, time_end, left(track,50) as track from tracking order by id desc limit 6"
+            echo "---- журнал бота: смена/закрыт за 1.12"
+            for f in /root/armada-bot/*.log /root/armada-bot/logs/*.log; do [ -f "$f" ] && grep -a -iE "смен|shift|close_eto|eto" "$f" | grep -a "2026-12-01" | tail -n 30; done
+          '

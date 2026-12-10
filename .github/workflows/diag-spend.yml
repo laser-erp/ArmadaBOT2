@@ -1,0 +1,26 @@
+name: "ДИАГ — списания р/с, что записано и где (только чтение)"
+
+# 2.12: в «Расчётный счёт» видно до 28.11, а бот считает записанными все 45 списаний с 01.11 — где остальные.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 90 venv/bin/python - <<"PY"
+          from utils import bank_store
+          from gs import spend_sheet
+          seen = bank_store.load("spend")
+          for r in sorted(seen.values(), key=lambda r: (str(r.get("date")), int(r.get("n", 0))))[-14:]:
+              print("запись:", str(r.get("date"))[:10], r.get("n"), "строка", r.get("row"), r.get("amount"), r.get("cat"), str(r.get("name"))[:30])
+          ws = spend_sheet._sheet()
+          print("лист:", ws.title, "gid", ws.id, "строк", ws.row_count, "заполнено A:", len(ws.col_values(1)))
+          PY
+          ' </dev/null

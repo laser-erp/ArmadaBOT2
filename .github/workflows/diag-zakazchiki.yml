@@ -1,0 +1,103 @@
+name: ДИАГ — реквизиты заказчиков из ЕГРЮЛ и заявок (только чтение)
+
+# 2.12 (Евгений: «на листе Заказчики привести всё к одному формату… не полностью заполнены данные»): по ИНН из листа —
+# полное название, КПП, юр. адрес из ЕГРЮЛ (egrul.nalog.ru) и строки реквизитов из заявок/писем бота (р/с, БИК, к/с, банк,
+# КПП, адрес). Паспорта и телефоны не выводим. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 300 venv/bin/python - <<"PY"
+          import glob, json, os, re, time, requests
+          INNS = ["7805412063", "6685207237", "7807039055", "9713019667", "7805789366"]
+          print("===== ЕГРЮЛ")
+          for inn in INNS:
+              try:
+                  s = requests.Session()
+                  t = s.post("https://egrul.nalog.ru/", data={"query": inn}, timeout=20).json()["t"]
+                  time.sleep(1)
+                  rows = s.get(f"https://egrul.nalog.ru/search-result/{t}", timeout=20).json().get("rows") or []
+                  for r in rows[:1]:
+                      print(inn, "|", r.get("n"), "|", r.get("c"), "| КПП", r.get("p"), "|", r.get("a"), "| ликв:", r.get("e", ""))
+                  if not rows:
+                      print(inn, "| не найдено")
+              except Exception as e:
+                  print(inn, "| ошибка ЕГРЮЛ:", type(e).__name__, str(e)[:120])
+          print("===== ЕГРЮЛ: юр. адрес из выписки (PDF)")
+          import pymupdf
+          for inn in INNS:
+              try:
+                  s = requests.Session()
+                  t = s.post("https://egrul.nalog.ru/", data={"query": inn}, timeout=20).json()["t"]
+                  time.sleep(1)
+                  row = (s.get(f"https://egrul.nalog.ru/search-result/{t}", timeout=20).json().get("rows") or [{}])[0]
+                  rq = s.get(f"https://egrul.nalog.ru/vyp-request/{row["t"]}", timeout=20)
+                  print(inn, "| запрос выписки:", rq.status_code, rq.text[:120])
+                  for _ in range(10):
+                      time.sleep(1.5)
+                      sr = s.get(f"https://egrul.nalog.ru/vyp-status/{row["t"]}", timeout=20)
+                      st = sr.json() if sr.headers.get("content-type", "").startswith("application/json") else {}
+                      if st.get("status") == "ready":
+                          break
+                  print(inn, "| статус:", sr.status_code, sr.text[:80])
+                  pdf = s.get(f"https://egrul.nalog.ru/vyp-download/{row["t"]}", timeout=30).content
+                  text = "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
+                  text = " ".join(text.split())
+                  m = re.search(r"Адрес юридического лица(.{0,600}?)(ГРН и дата|Сведения о)", text)
+                  print(inn, "| АДРЕС:", (m.group(1) if m else "не нашёл")[:500])
+              except Exception as e:
+                  print(inn, "| ошибка выписки:", type(e).__name__, str(e)[:120])
+          print("===== заявки Ракеты и Альтернативных: поля и строки адреса")
+          for p in sorted(glob.glob("files/zayavki/*/meta.json")):
+              m = json.load(open(p, encoding="utf-8"))
+              f = m.get("fields") or {}
+              if f.get("inn") in ("9713019667", "7805789366") or "Ракета" in str(f.get("customer")):
+                  print(os.path.basename(os.path.dirname(p)), "| customer:", str(f.get("customer"))[:250], "| inn:", f.get("inn"))
+          for p in glob.glob("files/zayavki/20261126-162924-374/*"):
+              t = open(p, encoding="utf-8", errors="ignore").read() if p.endswith((".txt", ".json")) else ""
+              if "198260" not in t:
+                  continue
+              i = t.find("198260")
+              print("Альт src:", " ".join(t[i:i+300].split()))
+          print("===== условия оплаты из заявок (Лунев и все без срока)")
+          from utils import act_text
+          for p in sorted(glob.glob("files/zayavki/*/meta.json")):
+              m = json.load(open(p, encoding="utf-8"))
+              f = m.get("fields") or {}
+              if f.get("inn") != "761002429796" and "Лунев" not in str(f.get("customer")):
+                  continue
+              t = m.get("text", "")
+              for q in glob.glob(os.path.dirname(p) + "/*.txt"):
+                  t += "\n" + open(q, encoding="utf-8", errors="ignore").read()
+              print(os.path.basename(os.path.dirname(p)), "| track", m.get("track_id"), "| hint:", act_text.term_hint(t))
+              for line in t.splitlines():
+                  if re.search(r"(?i)оплат|б/д|банковск|рабоч", line):
+                      print("    ", " ".join(line.split())[:220])
+          print("===== заявки и письма: строки с реквизитами")
+          KEYS = re.compile(r"(?i)(р/с|р\.с|расч[её]тн|к/с|корр|бик|банк|кпп|юр\w*\.? ?адрес|почтов\w* адрес|оплат\w+ .{0,40}(дн|д\.)|наименование)")
+          files = glob.glob("files/zayavki/*/src.txt") + glob.glob("files/zayavki/*/meta.json") + glob.glob("files/mail*/**/*.txt", recursive=True)
+          for inn in ["9713019667", "7805789366", "781141917507", "6685207237"]:
+              print("---- ИНН", inn)
+              seen = set()
+              for p in files:
+                  try:
+                      t = open(p, encoding="utf-8", errors="ignore").read()
+                  except OSError:
+                      continue
+                  if inn not in t:
+                      continue
+                  for line in re.split(r"\\n|\\\\n", t):
+                      line = " ".join(line.split())
+                      if KEYS.search(line) and len(line) < 300 and not re.search(r"(?i)паспорт|\+7|8 ?\(?9\d\d", line) and line not in seen:
+                          seen.add(line); print("  ", os.path.basename(os.path.dirname(p)), "|", line[:220])
+          PY
+          ' </dev/null 2>&1 | cut -c1-400

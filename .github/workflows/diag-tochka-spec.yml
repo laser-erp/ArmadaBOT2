@@ -1,0 +1,38 @@
+name: "ДИАГ — спецификация API Точки: платёж на подпись (только чтение)"
+
+# 7.12: «создать ПП на подпись» — смотрим настоящую спецификацию (swagger) Точки с сервера бота. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import json, requests
+          from utils import tochka
+          s = requests.get("https://enter.tochka.com/doc/openapi/swagger.json", timeout=30, verify=tochka._ca()).json()
+          for p, v in s["paths"].items():
+              if "payment" in p.lower():
+                  for m, o in v.items():
+                      print("PATH", m.upper(), p, "|", o.get("summary"), "|", json.dumps(o.get("security") or o.get("x-permissions") or "", ensure_ascii=False)[:200])
+          def show(name, depth=0, seen=set()):
+              if name in seen or depth > 4: return
+              seen.add(name)
+              sc = s["components"]["schemas"].get(name) or {}
+              print("SCHEMA", name, "required:", sc.get("required"))
+              for k, f in (sc.get("properties") or {}).items():
+                  ref = f.get("$ref") or (f.get("items") or {}).get("$ref") or ""
+                  print("   ", k, f.get("type", ""), (f.get("description") or "")[:150].replace("\n", " "), f.get("example", ""), ref.split("/")[-1])
+                  if ref: show(ref.split("/")[-1], depth + 1)
+          for n in s["components"]["schemas"]:
+              if "PaymentForSign" in n or "PaymentStatus" in n:
+                  show(n)
+          PY
+          ' </dev/null 2>&1 | cut -c1-400

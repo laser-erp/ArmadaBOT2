@@ -1,0 +1,23 @@
+name: "ДИАГ — последние ошибки бота целиком (только чтение)"
+
+# 7.12: последние N ошибок (Traceback) из bot.log с 30 строками после и 3 до — видно, на каком шаге упало.
+on:
+  workflow_dispatch:
+    inputs:
+      n: { description: "сколько последних ошибок", required: false, default: "8" }
+      pat: { description: "что искать (grep)", required: false, default: "Traceback" }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", N: "${{ inputs.n }}", P: "${{ inputs.pat }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          case "$N" in *[!0-9]*) N=8;; esac
+          printf '%s' "$P" > /tmp/p
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/p root@206.223.248.118:/tmp/diag_pat
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            "cd /root/armada-bot && for L in \$(grep -n -E -f /tmp/diag_pat bot.log | tail -n $N | cut -d: -f1); do echo \"===== строка \$L\"; sed -n \"\$((L-3)),\$((L+30))p\" bot.log | grep -v -i 'token\|password' | cut -c1-240; done" </dev/null 2>&1

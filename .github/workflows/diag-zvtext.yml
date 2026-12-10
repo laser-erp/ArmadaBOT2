@@ -1,0 +1,27 @@
+name: "ДИАГ — текст заявки: начало и конец (только чтение)"
+
+# 8.12: «кто логист в заявке?» — подпись и реквизиты обычно в конце текста заявки. Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      zid: { description: "номер заявки (папка files/zayavki)", required: true }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", Z: "${{ inputs.zid }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          case "$Z" in *[!0-9-]*) echo "плохой номер"; exit 1;; esac
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            "cd /root/armada-bot && Z=$Z venv/bin/python - <<'PY'
+          import os
+          from utils import zayavka_store as store
+          t = (store.load(os.environ['Z']).get('text') or '').splitlines()
+          print('СТРОК', len(t))
+          print('== НАЧАЛО'); print('\n'.join(t[:25]))
+          print('== КОНЕЦ'); print('\n'.join(t[-45:]))
+          PY" </dev/null 2>&1

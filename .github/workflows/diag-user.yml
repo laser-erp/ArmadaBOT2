@@ -1,0 +1,40 @@
+name: "ДИАГ — водитель: шаг, статус поездки, последние заказы (только чтение)"
+
+# 7.12: «нажал „На загрузке“ во время обновления» — где сейчас водитель и создан ли заказ. Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      uid: { description: "номер водителя в боте", required: true }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", U: "${{ inputs.uid }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          case "$U" in *[!0-9]*) echo "плохой номер"; exit 1;; esac
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 "
+            cd /root/armada-bot && UID_=$U timeout 60 venv/bin/python - <<'PY'
+          import asyncio, os
+          import config
+          from utils import fsm_store, trip_status, bank_store
+          from utils.db_connection import create_session_factory
+          from utils.db_query import get_all_tracks_by_user_id, get_rider_by_user_id
+          u = int(os.environ['UID_'])
+          d = fsm_store.load()
+          print('STATE', fsm_store.state_of(d, u), (d.get(str(u)) or {}).get(str(u), {}).get('data', {}).keys() if d.get(str(u)) else '')
+          print('TIMES', {k: v for k, v in (bank_store.load('trip_times') or {}).items()})
+          print('TRIP', trip_status.get(u), '| waybill', (bank_store.load('waybill_day') or {}).get(str(u)))
+          async def main():
+              f = create_session_factory(config.DATABASE_URL)
+              async with f() as db:
+                  r = await get_rider_by_user_id(db, u)
+                  print('RIDER shift_open', getattr(r, 'status', None))
+                  for t in sorted(await get_all_tracks_by_user_id(db, u), key=lambda t: t.id)[-3:]:
+                      print('TRACK', t.id, {k: getattr(t, k, None) for k in ('date', 'mileage', 'track', 'status', 'price')})
+          asyncio.run(main())
+          PY
+          " </dev/null 2>&1 | cut -c1-400

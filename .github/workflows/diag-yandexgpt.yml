@@ -1,0 +1,37 @@
+name: ДИАГ — работает ли YandexGPT (только чтение)
+
+# 1.12 (Евгений: «проверь, работает ли Яндекс GPT»): есть ли ключ в config.py (без значения), один пробный запрос
+# с выдуманной заявкой, код ответа Яндекса. Ключ не печатаем. В боте ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && venv/bin/python - <<"PY"
+          import config, requests
+          from utils import llm_fields
+          k, f = getattr(config, "YANDEX_API_KEY", ""), getattr(config, "YANDEX_FOLDER", "")
+          print("ключ:", "есть, длина %d" % len(k) if k else "НЕТ", "| каталог:", (f[:4] + "…") if f else "НЕТ",
+                "| модель:", getattr(config, "YANDEX_MODEL", "") or "yandexgpt/latest")
+          cfg = llm_fields._cfg()
+          if cfg:
+              body = {"modelUri": f"gpt://{cfg[1]}/{cfg[2]}", "completionOptions": {"stream": False, "temperature": 0, "maxTokens": "50"},
+                      "messages": [{"role": "user", "text": "Ответь одним словом: работает"}]}
+              r = requests.post(llm_fields.URL, json=body, timeout=40, headers={"Authorization": f"Api-Key {cfg[0]}", "x-folder-id": cfg[1]})
+              print("ответ Яндекса:", r.status_code, r.text[:400])
+              try:
+                  print("разбор пробной заявки:", llm_fields._ask("Погрузка: Москва, ул. Тестовая 1. Выгрузка: Тверь, ул. Пробная 2. Ставка 10000 без НДС", ["load", "unload", "price", "nds"], cfg))
+              except Exception as e:
+                  print("разбор: ошибка", type(e).__name__, str(e)[:200])
+          PY
+            echo "---- bot.log: YandexGPT / нейросеть"
+            grep -a -n -iE "yandex|llm|нейросет|foundationModels" bot.log | tail -n 10 | cut -c1-200
+          '

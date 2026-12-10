@@ -1,0 +1,38 @@
+name: "ДИАГ — где в заявке поставлены наша печать и подпись (только чтение)"
+
+# 9.12: «посмотри, где бот печать нашу поставил» (заявка №480 Метпром-Урала). Печатаем: файлы папки заявки, поля подписи в meta.json,
+# в signed.pdf — размеры страницы, прямоугольники картинок (печать/подпись) и положение подписей «Перевозчик:» / «Заказчик:».
+on:
+  workflow_dispatch:
+    inputs:
+      zid: { description: "номер заявки (папка files/zayavki)", required: true }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", Z: "${{ inputs.zid }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          case "$Z" in *[!0-9-]*) echo "плохой номер"; exit 1;; esac
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            "cd /root/armada-bot && Z=$Z venv/bin/python - <<'PY'
+          import json, os
+          import pymupdf as fitz
+          d = '/root/armada-bot/files/zayavki/' + os.environ['Z']
+          print('ФАЙЛЫ', sorted(os.listdir(d)))
+          m = json.load(open(d + '/meta.json', encoding='utf-8'))
+          print('META', {k: (str(v)[:200]) for k, v in m.items() if k not in ('text', 'fields')})
+          for name in sorted(os.listdir(d)):
+              if not name.lower().endswith('.pdf'):
+                  continue
+              with fitz.open(os.path.join(d, name)) as doc:
+                  for n, page in enumerate(doc):
+                      print('PDF', name, 'стр', n + 1, 'размер', tuple(round(x) for x in page.rect), 'поворот', page.rotation)
+                      for key in ('Перевозчик:', 'Заказчик:', 'Исполнитель', 'М.П.'):
+                          print('   текст', key, [tuple(round(x) for x in r) for r in page.search_for(key)])
+                      for im in page.get_image_info():
+                          print('   картинка', tuple(round(x) for x in im['bbox']), im.get('width'), 'x', im.get('height'))
+          PY" </dev/null 2>&1

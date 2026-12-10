@@ -1,0 +1,30 @@
+name: ДИАГ — очередь исчезающих сообщений (только чтение)
+
+# 8.12: «Думаю… не убирается» — что в files/ephemeral.json и что писал журнал про удаление. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot; date
+            echo "== очередь"; venv/bin/python - <<"PY"
+          import json, time
+          try:
+              items = json.load(open("files/ephemeral.json", encoding="utf-8"))
+          except Exception as e:
+              items = []; print("нет файла:", e)
+          print("записей:", len(items), "сейчас:", time.strftime("%H:%M:%S"))
+          for i in items[-15:]:
+              print(i.get("p"), i.get("chat"), i.get("id"), "через", int(i.get("due", 0) - time.time()), "с", i.get("group"))
+          PY
+            echo "== журнал про удаление/ephemeral/Думаю"
+            grep -a -n -i -E "ephemeral|Думаю|delete_message|deletemessage|Message to delete" bot.log | tail -15 | cut -c1-240
+          ' </dev/null 2>&1 | grep -v -i "token\|password"

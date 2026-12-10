@@ -1,0 +1,33 @@
+name: ДИАГ — низ последней заявки (слова и линии для подписи; только чтение)
+
+# 1.12: подпись «Ракеты» встаёт не на черту — смотрим, что в PDF внизу: слова и нарисованные линии. Только низ листа
+# (y > 70%), паспорт и прочее выше — не выводим. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && venv/bin/python - <<"PY"
+          import glob, os
+          import pymupdf as fitz
+          srcs = sorted(glob.glob("files/zayavki/*/src.pdf"), key=os.path.getmtime)[-3:]
+          for src in srcs:
+              doc = fitz.open(src); p = doc[-1]; H = p.rect.height
+              print("====", src, "страница", p.rect)
+              for w in p.get_text("words"):
+                  if w[1] > H * 0.7:
+                      print("W", [round(x) for x in w[:4]], repr(w[4][:40]))
+              for d in p.get_drawings():
+                  r = d["rect"]
+                  if r.y0 > H * 0.7 and r.height < 3 and r.width > 30:
+                      print("LINE", [round(r.x0), round(r.y0), round(r.x1), round(r.y1)])
+          PY
+          '

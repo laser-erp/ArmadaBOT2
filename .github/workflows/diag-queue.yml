@@ -1,0 +1,30 @@
+name: ДИАГ — очередь заявок водителей (только чтение)
+
+# 8.12: «как это заявки на сегодня нет?» — какие заявки у водителя, отправлены ли, на какую дату загрузка. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import datetime
+          from utils import zayavka_queue as zq
+          from utils.zayavka_remind import load_at
+          now = datetime.datetime.now()
+          print("СЕЙЧАС", now)
+          for z, m in zq._all()[-10:]:
+              f = m.get("fields") or {}
+              print("ЗАЯВКА", z, {k: m.get(k) for k in ("rider_id", "sent", "sent_at", "queued", "track_id", "done", "replaced_by", "cancelled")},
+                    "дата/время загрузки:", load_at(f, now), "| поля:", {k: f.get(k) for k in ("date", "load_date", "load_time", "time", "customer") if f.get(k)},
+                    "| открыта:", zq.is_open(m, now), "| full:", zq.full(m))
+          print("mine для 5803525583:", zq.mine(5803525583, now)[0])
+          PY
+          '

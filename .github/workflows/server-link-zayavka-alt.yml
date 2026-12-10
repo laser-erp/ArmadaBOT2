@@ -1,0 +1,35 @@
+name: Заявка Альтернативных линий → заказ №4 (ок Евгения 2.12)
+
+# Евгений 2.12 «Да, привязывай»: заявка 20261126-162924-374 (ООО «Альтернативные линии Северо-Запад», ИНН 7805789366,
+# рейс 18.11 Репищева 14 → Среднерогатская 14к1) пришла после рейса и не связалась с заказом №4. Пишем только связь
+# track_id=4 в её meta.json (копия рядом), таблицы и календарь не трогаем. Только если заявка ещё ни к чему не привязана.
+# Бот не перезапускается. САЙТ и VPN не трогать.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && Z=files/zayavki/20261126-162924-374
+            cp -n $Z/meta.json $Z/meta.json.bak-0212
+            venv/bin/python - <<"PY"
+          from utils import zayavka_store as store, zayavka_queue as zq
+          zid = "20261126-162924-374"
+          m = store.load(zid)
+          f = m.get("fields") or {}
+          print("до:", {"inn": f.get("inn"), "date": f.get("date"), "load": f.get("load"), "track_id": m.get("track_id")})
+          others = [z for z, x in zq._all() if str(x.get("track_id")) == "4"]
+          if f.get("inn") != "7805789366" or m.get("track_id") or others:
+              print("не трогаю: ИНН другой / уже привязана / у заказа №4 есть заявка:", others)
+          else:
+              store.save(zid, track_id=4, glued="Евгений 2.12: заявка пришла после рейса")
+              print("после:", store.load(zid).get("track_id"))
+          PY
+          ' </dev/null

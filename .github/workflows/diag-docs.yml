@@ -1,0 +1,34 @@
+name: "ДИАГ — счета по заказам: docs.json и заявки заказчика (только чтение)"
+
+# 3.12: «Счёт 81 по заказу №16 есть, а бот говорит, что без счёта». Показываем записи docs.json и заявки,
+# связанные с заказами ИНН 7807039055 (Геотехнология), и ключи. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import json
+          from utils import bank_store, zayavka_queue as zq
+          from utils.bank_docs import key_for
+          docs = bank_store.load("docs")
+          print("всего записей docs:", len(docs))
+          for k, v in docs.items():
+              if "7807039055" in json.dumps(v, ensure_ascii=False) or str(v.get("track_id")) in ("16", "18"):
+                  print("DOC", k, {x: v.get(x) for x in ("track_id", "bill", "act", "inn", "amount", "status", "extra", "group")})
+          for z, m in zq._all():
+              f = m.get("fields") or {}
+              if f.get("inn") == "7807039055" or str(m.get("track_id")) in ("16", "18"):
+                  print("ZV", z, "track", m.get("track_id"), "full", zq.full(m), "date", f.get("date"), "replaced", m.get("replaced_by"))
+          for t in (16, 18):
+              print("key_for", t, key_for(track_id=t))
+          PY
+          ' </dev/null 2>&1 | cut -c1-400

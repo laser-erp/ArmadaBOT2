@@ -1,0 +1,65 @@
+name: Снять код бота с сервера в репозиторий (только чтение на сервере)
+
+# Евгений 18.11: «прикрепить к боту свой репозиторий и вести всю работу в нём».
+# Забирает код из /root/armada-bot на aptown1.hlab.kz КАК ЕСТЬ и коммитит в main.
+# На сервере только чтение (tar в поток). САЙТ и VPN на сервере не трогать.
+# НЕ берём: venv, логи, *.bak, папку files, СЕКРЕТЫ (config.py, token.json, client_secrets.json, .env).
+# Вместо config.py кладём config.example.py — те же имена, пустые значения.
+
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bot-server
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Забрать код с сервера
+        env:
+          SSHPASS: ${{ secrets.KZ_SSH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "${SSHPASS:-}" ] || { echo "::error::Нет секрета KZ_SSH_PASSWORD в этом репозитории"; exit 1; }
+          sudo apt-get install -y -qq sshpass >/dev/null
+          kz() { sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 \
+                 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no root@206.223.248.118 "$@" </dev/null; }
+          kz 'cd /root/armada-bot && tar -czf - --exclude=./venv --exclude=__pycache__ --exclude="*.log" --exclude="*.bak" --exclude="*.bak_" \
+               --exclude=./files --exclude=./config.py --exclude=./token.json --exclude=./client_secrets.json --exclude=./.env .' > /tmp/code.tgz
+          kz 'cd /root/armada-bot && venv/bin/pip freeze' > requirements.txt
+          kz 'cd /root/armada-bot && grep -oE "^[A-Za-z_][A-Za-z0-9_]* *=" config.py | tr -d " ="' > /tmp/config_names.txt
+          tar -xzf /tmp/code.tgz -C .
+          {
+            echo '# Пример настроек. Настоящий config.py лежит только на сервере (в git не кладём).'
+            echo '# Скопируйте в config.py и заполните значения.'
+            sort -u /tmp/config_names.txt | while read n; do echo "$n = None"; done
+          } > config.example.py
+          echo "== файлы:"; git status --porcelain | head -80
+
+      - name: Проверка — секретов в коде нет
+        run: |
+          set -uo pipefail
+          bad=0
+          if grep -rnE "[0-9]{8,10}:[A-Za-z0-9_-]{30,}" --include=*.py . ; then echo "::error::Похоже на токен Telegram-бота"; bad=1; fi
+          if grep -rnE "BEGIN (RSA )?PRIVATE KEY|\"private_key\"|client_secret\"" . --exclude-dir=.git --exclude-dir=.github ; then echo "::error::Похоже на ключ Google"; bad=1; fi
+          if grep -rnE "postgres(ql)?(\+asyncpg)?://[^:{ ]+:[^@{ ]+@" --include=*.py . ; then echo "::error::Пароль базы в строке подключения"; bad=1; fi
+          for f in config.py token.json client_secrets.json .env; do [ -e "$f" ] && { echo "::error::Секретный файл $f попал в копию"; bad=1; }; done
+          [ $bad -eq 0 ] && echo "Секретов не найдено" || exit 1
+
+      - name: Коммит «как есть на сервере»
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Изменений нет"; exit 0; fi
+          git commit -m "Код бота с сервера как есть ($(TZ=Europe/Moscow date '+%d.%m.%Y %H:%M') МСК), без секретов"
+          git push origin HEAD:main

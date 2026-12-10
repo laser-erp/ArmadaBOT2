@@ -1,0 +1,20 @@
+name: "ДИАГ — файл заявки (только чтение, в журнал base64)"
+
+# 3.12: проверить подпись на настоящем файле заявки. Печатаем исходник заявки base64 в журнал. Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      zid: { description: "номер заявки (папка files/zayavki)", required: true }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", Z: "${{ inputs.zid }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          case "$Z" in *[!0-9-]*) echo "плохой номер"; exit 1;; esac
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            "cd /root/armada-bot/files/zayavki/$Z && ls -la && for f in src.* signed.*; do echo \"FILE \$f\"; base64 -w0 \"\$f\"; echo; done" </dev/null 2>&1

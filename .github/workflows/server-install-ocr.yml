@@ -1,0 +1,52 @@
+name: Сервер — программы распознавания заявок (с «ок» Евгения 24.11)
+
+# Евгений 24.11 «Ок ставь»: для «📄 Заявка» (чтение PDF, фото, Word, Excel).
+# apt: tesseract-ocr + русский язык, antiword — только установка, без upgrade; только источники Ubuntu (PPA PHP сайта не трогаем).
+# pip: только в окружение бота /root/armada-bot/venv. Бот не перезапускается. САЙТ, VPN, веб-сервер не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            set -e
+            echo "== система"; . /etc/os-release; echo "$PRETTY_NAME"; df -h /root | tail -1
+            echo "== python бота"; /root/armada-bot/venv/bin/python --version
+            echo "== apt (только установка)"
+            export DEBIAN_FRONTEND=noninteractive
+            # 24.11: общий apt-get update падает на PPA PHP (сайт) — его не трогаем. Берём ТОЛЬКО официальные
+            # источники Ubuntu и отдельные списки пакетов в /tmp, чтобы не менять ни настройки, ни списки сайта.
+            mkdir -p /tmp/apt-ubuntu /tmp/apt-lists/partial && rm -f /tmp/apt-ubuntu/*
+            echo "-- /etc/apt/sources.list (только показ):"; grep -v "^#" /etc/apt/sources.list | grep . || true
+            ls /etc/apt/sources.list.d/ || true
+            # Tesseract и antiword — в universe. Официальный архив Ubuntu 24.04 (noble), ключ Ubuntu — только во временном списке.
+            KEY=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+            for suite in noble noble-updates noble-security; do
+              echo "deb [signed-by=$KEY] http://archive.ubuntu.com/ubuntu $suite main universe" >> /tmp/apt-ubuntu/ubuntu-universe.list
+            done
+            cat /tmp/apt-ubuntu/ubuntu-universe.list
+            APTO="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/tmp/apt-ubuntu -o Dir::State::Lists=/tmp/apt-lists"
+            apt-get $APTO update -qq
+            apt-get $APTO install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-rus antiword
+            tesseract --version 2>&1 | head -1; tesseract --list-langs 2>&1 | tr "\n" " "; echo; antiword -h 2>&1 | head -1 || true
+            echo "== pip (окружение бота)"
+            /root/armada-bot/venv/bin/pip install -q pymupdf python-docx openpyxl xlrd striprtf pytesseract pillow
+            /root/armada-bot/venv/bin/python -c "import pymupdf, docx, openpyxl, xlrd, striprtf, pytesseract, PIL; print(\"pymupdf\", pymupdf.__version__, \"pytesseract\", pytesseract.get_tesseract_version(), \"OK\")"
+            echo "== проверка распознавания"
+            cd /tmp && /root/armada-bot/venv/bin/python -c "
+          from PIL import Image, ImageDraw, ImageFont
+          import pytesseract
+          img = Image.new(\"L\", (900, 120), 255); d = ImageDraw.Draw(img)
+          try: f = ImageFont.truetype(\"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf\", 40)
+          except OSError: f = ImageFont.load_default()
+          d.text((20, 30), \"Адрес погрузки Салова 27\", fill=0, font=f)
+          print(\"распознано:\", pytesseract.image_to_string(img, lang=\"rus+eng\").strip())"
+            echo "== бот (не трогали)"; ps -eo pid,etime,args | grep -a "bot.py" | grep -av grep
+            df -h /root | tail -1' </dev/null

@@ -1,0 +1,49 @@
+name: "ДИАГ — почта заказчиков в заявках (только чтение)"
+
+# 3.12: у трёх заказчиков бот не знает почты. Ищем в files/zayavki: отправитель письма, адреса в тексте заявки,
+# ИНН; и карточки заказчиков в bank_store. Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      words: { description: "слова через |", required: false, default: "альтернатив|логистический пут|мирончук" }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", W: "${{ inputs.words }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          printf '%s\n' "$W" > /tmp/w
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/w root@206.223.248.118:/tmp/diag_words
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import json, os, re
+          from utils import bank_store, zayavka_store as store
+          W = re.compile(open("/tmp/diag_words").read().strip(), re.I)
+          MAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+          for zid in sorted(os.listdir(store.BASE)):
+              m = store.load(zid)
+              f = m.get("fields") or {}
+              blob = " ".join([str(f.get("customer", "")), str(m.get("mail_from", "")), (m.get("text") or "")[:4000],
+                               "заказ=" + str(m.get("track_id"))])
+              if not W.search(blob):
+                  continue
+              print("ZV", zid, "| заказ", m.get("track_id"), "|", f.get("customer"), "| ИНН", f.get("inn"), "|", f.get("date"))
+              print("    письмо от:", m.get("mail_from"), "| reply_to:", m.get("mail_reply_to"), "| mail_to:", m.get("mail_to"))
+              print("    адреса в тексте:", sorted(set(MAIL.findall(m.get("text") or ""))))
+              print("    файл:", os.path.basename(str(m.get("src", ""))), "| как:", m.get("how"), "| поля:", {k: f.get(k) for k in ("customer", "inn", "contact", "phone", "manager", "load", "unload")})
+              print("    цена:", f.get("price"), f.get("nds"), "| дата", f.get("date"), "| заказ", m.get("track_id"))
+              for line in (m.get("text") or "").splitlines():
+                  if W.search(line) or re.search(r"(?i)ставк|стоимост|оплат|руб|час", line):
+                      print("      ~", line.strip()[:200])
+              for line in []:
+                  if re.search(r"тел|\+7|8\s?\(?9\d\d|менеджер|логист|диспетчер|контакт|e-?mail|почт|www|\.ru", line, re.I):
+                      print("      >", line.strip()[:200])
+          for inn, c in (bank_store.load("clients") or {}).items():
+              if W.search(json.dumps(c, ensure_ascii=False)):
+                  print("CARD", inn, {k: c.get(k) for k in ("name", "email", "post_address")})
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-400

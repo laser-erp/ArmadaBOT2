@@ -1,0 +1,38 @@
+name: "ДИАГ — какие счета видит ключ Точки (только чтение)"
+
+# 9.12: «ты все счета видишь или только основной?» GET /open-banking/v1.0/accounts и balances: сколько счетов, тип, валюта, статус.
+# Номера счетов печатаем сокращённо (последние 4 цифры), остатки — как есть. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import requests
+          from utils import tochka
+          tok = tochka.token()
+          h = {"Authorization": "Bearer " + tok}
+          def get(path):
+              r = requests.get(tochka.BASE + path, timeout=30, verify=tochka._ca(), headers=h)
+              return r.status_code, (r.json() if r.headers.get("content-type", "").startswith("application/json") else {})
+          st, d = get("/open-banking/v1.0/accounts")
+          accs = (d.get("Data") or {}).get("Account") or []
+          print("ACCOUNTS", st, "всего:", len(accs))
+          for a in accs:
+              print("  ACC ...", str(a.get("accountId"))[16:20], {k: a.get(k) for k in ("customerCode", "status", "currency", "accountType", "accountSubType", "accountDetails") if a.get(k) is not None} if False else {k: str(a.get(k))[:40] for k in ("customerCode", "status", "currency", "accountType", "accountSubType") if a.get(k) is not None})
+          st, d = get("/open-banking/v1.0/balances")
+          bal = (d.get("Data") or {}).get("Balance") or []
+          print("BALANCES", st, "всего:", len(bal))
+          for b in bal:
+              amt = b.get("Amount") or {}
+              print("  BAL ...", str(b.get("accountId"))[16:20], b.get("type"), amt.get("amount"), amt.get("currency"))
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-300

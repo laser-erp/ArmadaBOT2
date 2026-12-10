@@ -1,0 +1,32 @@
+name: ДИАГ — история трека через «Почта Бизнес» (только чтение)
+
+# 7.12: можно ли узнать по треку, что письмо принято в отделении (API «Почта Бизнес», GET /1.0/tracking/{ШПИ}). Ключи не печатаем.
+on:
+  workflow_dispatch:
+    inputs:
+      tracks: { description: 'Треки через пробел', default: '80204028171025 80088228015026 80204028171032 19435556026880' }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", TRACKS: "${{ github.event.inputs.tracks }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 "TRACKS='$TRACKS' bash -s" <<'SH'
+          cd /root/armada-bot && venv/bin/python - <<"PY"
+          import json, os
+          from utils import pochta_otpravka as po
+          for t in os.environ["TRACKS"].split():
+              for path in (f"/1.0/tracking/{t}", f"/1.0/shipment/search?query={t}"):
+                  try:
+                      d = po._call("GET", path).json()
+                      keep = ("barcode", "batch-name", "batch-status", "batch-status-date", "arrival-date", "sending-date", "last-oper-type", "last-oper-attr", "human-operation-name", "postoffice-code", "operation-date", "shipment-id", "id", "payment-method", "order-num", "ground-rate", "ground-rate-wo-vat", "ground-rate-with-vat", "total-rate-wo-vat", "total-vat", "insr-rate", "notice-rate", "fragile-rate", "mass", "mail-category", "mail-type")
+                      out = [{k: x.get(k) for k in keep if k in x} for x in d] if isinstance(d, list) else d
+                      print("==", t, path, json.dumps(out, ensure_ascii=False)[:1200])
+                  except Exception as e:
+                      print("==", t, path, "ошибка", str(e)[:200])
+          PY
+          SH

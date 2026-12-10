@@ -1,0 +1,50 @@
+name: ДИАГ — стоимость писем и баланс в «Почта Бизнес» (только чтение)
+
+# 8.12: «расходы на почту перестали проставляться — подтягивать из Почты; а баланс бот сам увидит?» Поля стоимости у писем
+# и какие запросы остатка баланса отвечают. Ключи не печатаем, ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 90 venv/bin/python - <<"PY"
+          import json
+          from utils import pochta_otpravka as po
+          for t in ("80204028171025", "80204028171032", "80204028171056", "80204028171063"):
+              try:
+                  for x in po._call("GET", "/1.0/shipment/search", params={"query": t}).json() or []:
+                      if str(x.get("barcode")) == t:
+                          print("SHIP", t, {k: v for k, v in x.items() if any(w in k for w in ("rate", "vat", "price", "pay", "sum", "cost", "fee", "mass", "date"))})
+              except Exception as e:
+                  print("SHIP", t, "ошибка", str(e)[:150])
+          x = [i for i in po._call("GET", "/1.0/shipment/search", params={"query": "80204028171025"}).json() or [] if str(i.get("barcode")) == "80204028171025"][0]
+          print("RET", {k: v for k, v in x.items() if any(w in k for w in ("return", "notice", "rank", "sms", "with", "wo-", "insr", "category", "type", "completeness", "fragile", "mail-"))})
+          st = po._call("GET", "/1.0/settings").json()
+          def keys(x, p=""):
+              if isinstance(x, dict):
+                  for k, v in x.items():
+                      yield from keys(v, p + "." + k)
+              elif isinstance(x, list):
+                  for v in x[:2]:
+                      yield from keys(v, p + "[]")
+              else:
+                  yield p
+          print("SETTINGS-KEYS", sorted(set(keys(st)))[:80])
+          print("SETTINGS-VAL", {k: st.get(k) for k in ("debt-sum", "online-balance-enabled")})
+          print("SETTINGS-BAL", [p for p in keys(st) if any(w in p.lower() for w in ("bal", "money", "sum", "wallet", "deposit", "limit"))])
+          for path in ("/1.0/settings", "/1.0/user-settings", "/1.0/balance", "/1.0/account", "/1.0/payment/balance", "/1.0/user-shipping-points", "/1.0/counterpart"):
+              try:
+                  r = po._call("GET", path)
+                  print("GET", path, r.status_code, json.dumps(r.json(), ensure_ascii=False)[:300])
+              except Exception as e:
+                  print("GET", path, "ошибка", str(e)[:150])
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password"

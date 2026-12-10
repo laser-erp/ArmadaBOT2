@@ -1,0 +1,34 @@
+name: "ДИАГ — доступ бота к папке документов на Google Диске (только чтение)"
+
+# 8.12: «не могу посмотреть документы в таблице» — в журнале «File not found: 1LKcc8…» (папка «Документы по перевозкам»).
+# Печатаем e-mail сервисного аккаунта (не секрет) и ответ Диска на files.get по папке. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && venv/bin/python - <<"PY"
+          import json, config
+          from utils import company
+          print("СЕРВИСНЫЙ АККАУНТ:", json.load(open(config.token)).get("client_email"))
+          fid = company.get("drive_folder")
+          print("ПАПКА:", fid)
+          from gs import drive
+          svc = drive._get_drive().svc
+          try:
+              r = svc.files().get(fileId=fid, fields="id,name,owners(emailAddress),capabilities(canAddChildren)", supportsAllDrives=True).execute()
+              print("ФАЙЛ ВИДЕН:", json.dumps(r, ensure_ascii=False))
+          except Exception as e:
+              print("ОШИБКА ДОСТУПА К ПАПКЕ:", str(e)[:300])
+          PY
+            echo "== последние ошибки Диска в журнале"
+            grep -a -n -i "drive/v3\|File not found" bot.log | tail -5 | cut -c1-220
+          ' </dev/null 2>&1 | grep -v -i "token\|password"

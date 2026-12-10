@@ -1,0 +1,34 @@
+name: ДИАГ — кто админ и где (только чтение)
+
+# 8.12: «отключить админский аккаунт с телефона…» — config.admin, водители в боте, связи MAX. Телефоны не выводим.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import asyncio, config
+          from maxbot import store
+          from utils.db_connection import create_session_factory
+          from sqlalchemy import text
+          print("АДМИНЫ:", list(config.admin))
+          d = store._db()
+          print("СВЯЗИ MAX→бот:", d.get("links"))
+          print("ЛЮДИ MAX:", {k: (v if not isinstance(v, dict) else {x: v.get(x) for x in ("chat_id", "name")}) for k, v in (d.get("users") or d.get("people") or {}).items()})
+          print("ключи store:", list(d)); print("LAST:", d.get("last")); print("USERS:", d.get("users"))
+          async def main():
+              sf = create_session_factory(config.DATABASE_URL)
+              async with sf() as s:
+                  for r in (await s.execute(text("select user_id, username, status from rider"))).all():
+                      print("ВОДИТЕЛЬ", r)
+          asyncio.run(main())
+          PY
+          '

@@ -1,0 +1,35 @@
+name: "ДИАГ — как бот читает реквизиты заказчика в PDF-заявке (только чтение)"
+
+# 9.12: заявка №480 Метпром-Урала — «Заказчик: —», ИНН нет, а в PDF реквизиты есть. Печатаем: сколько строк в тексте PDF, строки
+# с ИНН/КПП/«Заказчик»/ООО, и что вернул parse(). Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      zid: { description: "номер заявки (папка files/zayavki)", required: true }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", Z: "${{ inputs.zid }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          case "$Z" in *[!0-9-]*) echo "плохой номер"; exit 1;; esac
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            "cd /root/armada-bot && Z=$Z venv/bin/python - <<'PY'
+          import os, re
+          from utils.zayavka_text import extract
+          from utils.zayavka_fields import parse
+          p = '/root/armada-bot/files/zayavki/' + os.environ['Z'] + '/src.pdf'
+          for sort in (False, True):
+              t, how = extract(p, sort=sort)
+              lines = t.splitlines()
+              print('== sort', sort, how, 'строк', len(lines), 'символов', len(t))
+              for i, l in enumerate(lines):
+                  if re.search(r'(?i)инн|кпп|огрн|заказчик:|перевозчик:|метпром|армада', l):
+                      print(i, repr(l[:160]))
+              f = parse(t)
+              print('parse:', {k: f.get(k) for k in ('customer', 'inn', 'kpp', 'price')})
+          PY" </dev/null 2>&1

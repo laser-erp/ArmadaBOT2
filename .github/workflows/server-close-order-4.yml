@@ -1,0 +1,21 @@
+name: База — закрыть зависший заказ №4 (ок Евгения 18.11)
+
+# Евгений 18.11 «Ок»: заказ №4 завис (Диск упал на «Завершить заказ», docs/ОШИБКИ.md №3). Ставим статус unpay — как при
+# закрытии без документов. Только одна строка tracking id=4 и только если она active. Бот не перезапускается. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            q() { sudo -u postgres psql -d bot_ride -At -F " | " -c "$1"; }
+            echo "== до:"; q "select id,status,track from tracking where id=4"
+            echo "== обновлено строк:"; q "update tracking set status=\$\$unpay\$\$ where id=4 and status=\$\$active\$\$ returning id,status"
+            echo "== после:"; q "select id,status,track from tracking where id=4"' </dev/null

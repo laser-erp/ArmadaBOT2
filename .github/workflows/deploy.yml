@@ -1,0 +1,53 @@
+name: Выкладка бота на сервер (только с «ок» Евгения)
+
+# Запуск — новая строка в deploy/ЗАПУСК.md, попавшая в main. Только с «ок» Евгения.
+# Копия текущего кода на сервере → новые .py и photo/ → py_compile на сервере → перезапуск ТОЛЬКО процесса
+# бота из /root/armada-bot → проверка. Не поднялся — откат из копии и перезапуск.
+# Не трогает: config.py, token.json, client_secrets.json, files/, venv/, базу. САЙТ и VPN — не трогать.
+# 1.12: САМОВЫКЛАДКА ПО PUSH ВЫКЛЮЧЕНА. Евгений: «Нет, оставь обновление по кнопке!» — а этот файл выкладывал бота
+# при каждой строке в ЗАПУСК.md (минуты GitHub обновились 1.12 → три выкладки утром без кнопки). Только вручную.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-deploy, cancel-in-progress: false }  # 19.11: своя очередь — разовые задачи сервера больше не отменяют выкладку
+permissions: { contents: read }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка кода
+        run: python3 -m py_compile $(git ls-files '*.py' | grep -v '^config.example.py$')
+      - name: Выкладка
+        env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          kz() { sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 "$@"; }
+          tar -czf /tmp/code.tgz $(git ls-files '*.py' 'photo/*' | grep -v '^config.example.py$')
+          kz 'cat > /tmp/armada-bot-new.tgz' < /tmp/code.tgz
+          kz 'bash -s' <<'REMOTE'
+          set -uo pipefail
+          B=/root/armada-bot; TS=$(TZ=Europe/Moscow date +%Y%m%d-%H%M); BK=/root/armada-bot-deploy-backup-$TS.tgz
+          cd $B || exit 1
+          tar -czf $BK --exclude=./venv --exclude=./files --exclude=__pycache__ --exclude=./bot.log . && echo "копия: $BK"
+          rm -rf /tmp/abn && mkdir -p /tmp/abn && tar -xzf /tmp/armada-bot-new.tgz -C /tmp/abn
+          ( cd /tmp/abn && for f in $(find . -name "*.py"); do /root/armada-bot/venv/bin/python -m py_compile "$f" || exit 1; done ) || { echo "ОШИБКА py_compile на сервере — ничего не меняю"; exit 1; }
+          cp -r /tmp/abn/. $B/
+          # 19.11: полностью отвязать бота от ssh (своя сессия, все дескрипторы закрыты) — иначе задача висела до таймаута
+          start_bot() { setsid -f bash -c "cd $B && exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- && exec env PYTHONUNBUFFERED=1 venv/bin/python -u bot.py >> bot.log 2>&1 < /dev/null" < /dev/null > /dev/null 2>&1; }
+          stop_bot() { for p in $(pgrep -f "venv/bin/python -u bot.py"); do [ "$(readlink /proc/$p/cwd)" = "$B" ] && kill $p && echo "остановлен $p"; done; sleep 3; }
+          alive() { for p in $(pgrep -f "venv/bin/python -u bot.py"); do [ "$(readlink /proc/$p/cwd)" = "$B" ] && return 0; done; return 1; }
+          L0=$(wc -l < bot.log)
+          ( cd $B && timeout 60 venv/bin/python -m utils.broadcast before ) || true; sleep 5  # 19.11: предупредить водителей
+          stop_bot; start_bot; sleep 15
+          if alive && ! tail -n +$L0 bot.log | grep -aq "Traceback"; then
+            echo "БОТ РАБОТАЕТ"; tail -n +$L0 bot.log | grep -a -E "Starting Bot|Name:" | head -3
+            ( cd $B && timeout 60 venv/bin/python -m utils.broadcast after ) || true
+          else
+            echo "БОТ НЕ ПОДНЯЛСЯ — откат"; tail -n +$L0 bot.log | tail -30
+            stop_bot; tar -xzf $BK -C $B; start_bot; sleep 10; alive && echo "откат: старая версия работает" || echo "ОТКАТ НЕ ПОМОГ — нужен человек"
+            ( cd $B && timeout 60 venv/bin/python -m utils.broadcast after ) || true
+            exit 1
+          fi
+          REMOTE

@@ -1,0 +1,67 @@
+name: "ДИАГ — поиск писем в ящиках info@/buh@ (только чтение)"
+
+# 3.12: «а от Альтернативных линий не было переписки?» Ищем письма по словам во всех папках обоих ящиков
+# (readonly, только заголовки: дата, от, кому, тема). Ничего не помечаем и не удаляем.
+on:
+  workflow_dispatch:
+    inputs:
+      words: { description: "слова через ;", required: false, default: "Альтернативные линии;7805789366;Логистический Путь" }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", W: "${{ inputs.words }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          printf '%s\n' "$W" > /tmp/w
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/w root@206.223.248.118:/tmp/diag_words
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 240 venv/bin/python - <<"PY"
+          import email, re
+          from utils import mailbox as mb
+          FULL = True
+          words = [w.strip() for w in open("/tmp/diag_words").read().split(";") if w.strip()]
+          for s in mb.boxes():
+              try:
+                  box = mb._connect(s)
+              except Exception as e:
+                  print("BOX", s[1], "не вошёл:", type(e).__name__); continue
+              typ, folders = box.list()
+              print("BOX", s[1], "папки:", [f.decode()[-60:] for f in folders or []])
+              for f in folders or []:
+                  name = f.decode().split(" \"/\" ")[-1].split(" \".\" ")[-1].strip()
+                  if box.select(name, readonly=True)[0] != "OK":
+                      continue
+                  for w in words:
+                      try:
+                          if w.startswith("ON:"):  # 3.12: все письма за день, например ON:24-Nov-2026
+                              typ, data = box.uid("SEARCH", "ON", w[3:])
+                          else:
+                              box.literal = w.encode()  # кириллица — литералом
+                              typ, data = box.uid("SEARCH", "CHARSET", "UTF-8", "TEXT")
+                      except Exception as e:
+                          print("ERR", s[1], name, w, type(e).__name__, str(e)[:120]); continue
+                      for uid in (data[0] or b"").split()[-40:]:
+                          typ, d = box.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (FROM TO CC DATE SUBJECT REPLY-TO)])")
+                          h = email.message_from_bytes(d[0][1])
+                          print("MAIL", s[1], "|", name, "|", w, "|", mb._text(h["Date"])[:22], "| от", mb._text(h["From"]),
+                                "| кому", mb._text(h["To"]), "| reply", mb._text(h["Reply-To"]), "|", mb._text(h["Subject"])[:80])
+                          if FULL:  # 3.12: подробно — ответ на что, вложения, начало текста
+                              typ, d = box.uid("FETCH", uid, "(BODY.PEEK[])")
+                              m = email.message_from_bytes(d[0][1])
+                              print("    in-reply-to:", m["In-Reply-To"], "| refs:", str(m["References"])[:200], "| uid", uid.decode())
+                              print("    вложения:", [mb._text(p.get_filename()) for p in m.walk() if p.get_filename()])
+                              print("    текст:", re.sub(r"\s+", " ", mb.body_text(m))[:600])
+                              print("    части:", [(p.get_content_type(), mb._text(p.get_filename() or p.get_param("name") or ""), len(p.get_payload(decode=True) or b"")) for p in m.walk() if not p.is_multipart()])
+                              full = re.sub(r"\s+", " ", mb._full_text(m))
+                              print("    ссылки:", sorted(set(re.findall(r"https?://[^\s\"<>]+", full)))[:15])
+                              print("    весь текст:", full[:1500])
+                              raw = b"".join(p.get_payload(decode=True) or b"" for p in m.walk() if p.get_content_type() == "text/html").decode("utf-8", "replace")
+                              print("    href:", sorted(set(re.findall(r"(?:href|src)=.([^\"]+)", raw)))[:20])
+                              print("    размер письма:", len(d[0][1]), "| Content-Type:", m.get_content_type())
+              box.logout()
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-500

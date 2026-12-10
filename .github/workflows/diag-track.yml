@@ -1,0 +1,40 @@
+name: ДИАГ — отслеживание писем Почты по токену (только чтение)
+
+# 2.12: Евгений добавил токен API трекинга — проверяем: ответ пробы, история треков из платёжного календаря.
+# Токен не печатаем, в календарь не пишем (check() не вызываем).
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot
+            echo "== ключи в файле (только имена):"; venv/bin/python -c "from utils.pochta_token import load; print(sorted(load()))"
+            echo "== ответ пробы (без токена):"; head -c 900 files/pochta_probe.txt 2>/dev/null; echo
+            echo "== журнал: Почта"; grep -a -i "почт\|pochta\|трек" bot.log | tail -8 | cut -c1-220
+            timeout 120 venv/bin/python - <<"PY"
+          import re
+          from gs import pay_calendar
+          from utils import post_track
+          rows = pay_calendar._ws().get_all_values()
+          for i in range(pay_calendar.FIRST - 1, len(rows)):
+              r = rows[i] + [""] * 14
+              t = re.sub(r"\D", "", r[12])
+              if len(t) != 14:
+                  continue
+              try:
+                  ops = post_track.history(t)
+                  print("строка", i + 1, r[2][:30], t, "| операций:", len(ops), "| принято/вручено:", post_track.dates(ops), "| F:", r[5], "G:", r[6])
+                  for op in ops[-4:]:
+                      print("    ", op)
+              except Exception as e:
+                  print("строка", i + 1, t, "ошибка:", type(e).__name__, str(e)[:200])
+          PY
+          ' </dev/null 2>&1 | cut -c1-300

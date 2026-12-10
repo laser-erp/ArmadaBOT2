@@ -1,0 +1,36 @@
+name: "ДИАГ — заказчик: счета бота (docs.json) и строки «Платёжного календаря» (только чтение)"
+
+# 8.12: «Ратибор висит в неоплаченных, хотя оплата есть в календаре». Ищем по ИНН/названию. Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      who: { description: "ИНН или часть названия", required: true }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", W: "${{ inputs.who }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          printf '%s' "$W" > /tmp/w
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/w root@206.223.248.118:/tmp/diag_who
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 90 venv/bin/python - <<"PY"
+          import json
+          from utils import bank_store
+          w = open("/tmp/diag_who").read().strip().lower()
+          for k, v in bank_store.load("docs").items():
+              if w in json.dumps(v, ensure_ascii=False).lower():
+                  print("DOC", k, {x: v.get(x) for x in ("track_id", "bill_no", "name", "inn", "amount", "due", "status", "paid", "docs_sent", "group", "date")})
+          from gs import pay_calendar as pc
+          rows = pc._ws().get_all_values()
+          print("HEAD", rows[6][:16] if len(rows) > 6 else "")
+          for i, r in enumerate(rows, 1):
+              if w in " ".join(r).lower():
+                  print("CAL", i, r[:16])
+          print("BANKSTATE", {k: v for k, v in bank_store.load("state").items() if k not in ("account",)})
+          PY
+          ' </dev/null 2>&1 | cut -c1-500

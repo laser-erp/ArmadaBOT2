@@ -1,0 +1,43 @@
+name: "ДИАГ — поступления в банке: выписка, что бот видел и как сопоставил (только чтение)"
+
+# 7.12: «Пришли деньги от Геотехнологии, а в календаре не отмечено». Показываем поступления за 10 дней,
+# отметку «видел» (state.seen), вопросы pay_pick, счета заказчика и строки календаря. Ничего не меняем.
+on:
+  workflow_dispatch:
+    inputs:
+      who: { description: "часть названия/ИНН плательщика", required: false, default: "геотех" }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", W: "${{ inputs.who }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          printf '%s' "$W" > /tmp/w
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/w root@206.223.248.118:/tmp/diag_who
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 240 venv/bin/python - <<"PY"
+          import datetime, json
+          from utils import bank_store, tochka
+          w = open("/tmp/diag_who").read().strip().lower()
+          st = bank_store.load("state")
+          today = datetime.date.today()
+          stm = tochka.statement(st["account"], (today - datetime.timedelta(days=10)).isoformat(), today.isoformat(), pending={})
+          seen = set(st.get("seen", []))
+          for t in tochka.incoming(stm):
+              line = json.dumps(t, ensure_ascii=False)
+              if not w or w in line.lower():
+                  print("TX", "видел" if t["id"] in seen else "НЕ ВИДЕЛ", t["date"], t["amount"], t["inn"], "|", t["name"], "|", t["purpose"][:160])
+          print("PICK", bank_store.load("pay_pick"))
+          for k, d in bank_store.load("docs").items():
+              if w in json.dumps(d, ensure_ascii=False).lower():
+                  print("DOC", k, {x: d.get(x) for x in ("track_id", "bill_no", "inn", "amount", "status", "paid_at", "paid_how", "paid", "paid_by", "cal_row", "load_date")})
+          from gs import pay_calendar as pc
+          for i, r in enumerate(pc._ws().get_all_values(), 1):
+              if i >= pc.FIRST and w in " ".join(r).lower():
+                  print("CAL", i, r[1:12])
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-420

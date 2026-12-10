@@ -1,0 +1,38 @@
+name: Выписка Точки с 01.11 → «Расчётный счёт» и календарь (Евгений 2.12)
+
+# Евгений 2.12: «ещё нужно тогда подгрузить всю выписку за ноябрь» — в листе «Расчётный счёт» операции только до 28.11.
+# Берём выписку 01.11.2026 — сегодня: списания → «Расчётный счёт» (utils/spend, дубли по коду операции не пишутся),
+# поступления → оплаты в «Платёжном календаре» (только однозначные). Итог — админам. Бот не перезапускается.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 480 venv/bin/python - <<"PY"
+          import datetime
+          from utils import bank_store, tochka, spend, pay_match
+          st = bank_store.load("state")
+          if not st.get("account"):
+              st["account"], st["code"] = tochka.account()
+          tx = tochka.statement(st["account"], "2026-11-01", datetime.date.today().isoformat(), wait=300)
+          out, inc = tochka.outgoing(tx), tochka.incoming(tx)
+          before = len(bank_store.load("spend"))
+          spend.process(out)
+          added = len(bank_store.load("spend")) - before
+          paid = pay_match.run(inc)
+          last = max((t["date"][:10] for t in out + inc), default="—")
+          text = (f"🏦 Выписка Точки с 01.11 загружена: списаний {len(out)} (новых в «Расчётный счёт»: {added}), "
+                  f"поступлений {len(inc)}; последняя операция {last}." + ("\n" + "\n".join(paid) if paid else ""))
+          print(text)
+          import subprocess
+          subprocess.run(["venv/bin/python", "deploy/say.py", text], timeout=60)
+          PY
+          ' </dev/null

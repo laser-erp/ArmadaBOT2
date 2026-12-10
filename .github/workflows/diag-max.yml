@@ -1,0 +1,76 @@
+name: ДИАГ — доступен ли MAX с сервера (только чтение)
+
+# 1.12: /max_token ответил «MAX не принял токен» без текста — проверяем связь сервера с platform-api2.max.ru:
+# DNS, соединение, сертификат, ответ без токена (ждём 401). Токен не читаем и не печатаем, в боте ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot
+            for h in platform-api2.max.ru platform-api.max.ru dev.max.ru; do
+              echo "== $h"; getent hosts $h || echo "DNS: не нашёл"
+              curl -s -o /dev/null -m 25 -w "системные сертификаты: код %{http_code} соединение %{time_connect}s tls %{time_appconnect}s всего %{time_total}s\n" https://$h/me || echo "curl ошибка $?"
+              cat maxbot/ca/*.pem > /tmp/maxca.pem 2>/dev/null && curl -s -o /dev/null -m 25 --cacert /tmp/maxca.pem -w "с сертификатом Минцифры: код %{http_code}\n" https://$h/me || echo "curl (Минцифры) ошибка $?"
+            done
+            echo "== цепочка сертификатов platform-api2:"; ls maxbot/ca || true
+            echo | timeout 20 openssl s_client -connect platform-api2.max.ru:443 -servername platform-api2.max.ru -showcerts 2>&1 | grep -E "^ *[0-9] s:|^ *i:|Verify return|verify error" | head -12
+            echo "== ip сервера наружу:"; curl -s -m 10 https://ifconfig.me; echo
+            echo "== из бота (aiohttp, без токена):"
+            timeout 60 venv/bin/python - <<"PY"
+          import asyncio
+          from maxbot import api
+          async def main():
+              try:
+                  print("ответ:", await api.me("проверка-без-токена"))
+              except Exception as e:
+                  print("ошибка:", type(e).__name__, str(e)[:300])
+              finally:
+                  s = await api.session(); await s.close()
+          asyncio.run(main())
+          PY
+            echo "== токен MAX сохранён на сервере: $(test -f files/max.json && echo да || echo нет)"
+            echo "== привязки MAX → номер в боте, водители, админы (номера, без токенов):"
+            timeout 60 venv/bin/python - <<"PY"
+          import asyncio, json, config
+          from sqlalchemy.ext.asyncio import create_async_engine
+          from sqlalchemy import text
+          d = json.load(open("files/max_ids.json"))
+          print("привязки:", d.get("links")); print("последний канал:", d.get("last"))
+          print("админы:", config.admin)
+          async def main():
+              e = create_async_engine(config.DATABASE_URL)
+              async with e.connect() as c:
+                  for row in await c.execute(text("select user_id, username from rider")): print("водитель:", row)
+                  for row in await c.execute(text("select user_id, count(*) from tracking group by user_id")): print("заказов у:", row)
+          asyncio.run(main())
+          PY
+            echo "== журнал обновлений (хвост):"; tail -n 25 update.log | cut -c1-200
+            echo "== say.py: куда пошёл бы итог (без отправки):"
+            timeout 30 venv/bin/python -c "import config; from maxbot import api, store; print([(a, store.target(a), bool(api.token())) for a in config.admin])"
+            ls -la deploy/say.py; grep -n "say()" deploy/self_update.sh
+            echo "== журнал бота: строки MAX"; grep -a "MAX" bot.log | tail -15 | cut -c1-250
+            echo "== команды бота в MAX (GET /me, токен не печатаем):"
+            timeout 60 venv/bin/python - <<"PY"
+          import asyncio
+          from maxbot import api
+          async def main():
+              try:
+                  me = await api.me()
+                  print("бот:", me.get("first_name") or me.get("name"), "@", me.get("username"))
+                  print("команды:", [c.get("name") for c in (me.get("commands") or [])])
+              except Exception as e:
+                  print("ошибка:", type(e).__name__, str(e)[:300])
+              finally:
+                  s = await api.session(); await s.close()
+          asyncio.run(main())
+          PY
+          '

@@ -1,0 +1,27 @@
+name: "ДИАГ — есть ли у ключа Точки право «платёжки на подпись» (только чтение)"
+
+# 7.12: GET /payment/v1.0/for-sign (список черновиков) — то же разрешение CreatePaymentForSign. Ничего не создаём.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          import requests
+          import config
+          from utils import tochka
+          tok = tochka.token() if hasattr(tochka, "token") else config.TOCHKA_JWT
+          acc, code = tochka.account()
+          for path in ("/payment/v1.0/for-sign?customerCode=" + code, "/open-banking/v1.0/accounts"):
+              r = requests.get(tochka.BASE + path, timeout=30, verify=tochka._ca(), headers={"Authorization": "Bearer " + tok})
+              print("RIGHT", path, r.status_code, r.text[:200].replace(tok, "***"))
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-300

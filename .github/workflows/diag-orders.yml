@@ -1,0 +1,25 @@
+name: ДИАГ — заказы и ошибки за сегодня (только чтение)
+
+# Евгений 19.11: «зп не рассчитывается» — журнал после выкладки 18:06 Раньше: «почему у меня не закрылся заказ сегодня после добавления документов». Только чтение. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          clean() { sed -E 's/[0-9]{6,}:[A-Za-z0-9_-]{20,}/<TOKEN>/g; s/[A-Za-z0-9_+\/=-]{60,}/<длинное>/g' | cut -c1-260; }
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot
+            echo "== заказы (последние 10)"; sudo -u postgres psql -d bot_ride -At -F " | " -c "select id,status,time,time_start,time_end,number,mileage,left(track,60) from tracking order by id desc limit 10"
+            echo "== водители"; sudo -u postgres psql -d bot_ride -At -F " | " -c "select username,status,balance from rider"
+            echo "== ошибки за сегодня (Traceback + 8 строк)"; tail -c 200000 bot.log | grep -a -A25 "Traceback" | grep -av "DOCTYPE\|<script\|function(" | tail -60; echo "== files"; find files -type f | head
+            echo "== папка files"; ls -la files 2>&1 | head
+            echo "== процесс"; ps -eo pid,etime,stat,args | grep -a "bot.py" | grep -av grep
+            echo "== хвост журнала (без планировщика)"; grep -a -n "Формулы\|Таблица:\|З/П\|Traceback\|Error\|Starting Bot" bot.log | tail -15; echo "== хвост ошибок (полностью)"; awk "/Starting Bot/{n=NR} END{print n}" bot.log | xargs -I{} tail -n +{} bot.log | grep -av apscheduler | grep -av "DOCTYPE\|<script\|function(" | tail -70; echo "== последние строки"; tail -n 5 bot.log
+            echo "== время сервера"; TZ=Europe/Moscow date' </dev/null 2>&1 | clean

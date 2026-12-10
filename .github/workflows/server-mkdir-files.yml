@@ -1,0 +1,18 @@
+name: Сервер — создать папку files для документов (с «ок» Евгения 18.11)
+
+# Евгений 18.11 «2»: создать /root/armada-bot/files — без неё бот падает при приёме документов (docs/ОШИБКИ.md №1).
+# Только mkdir в папке бота. Бот не перезапускается. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  mkdir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            'mkdir -p /root/armada-bot/files && ls -ld /root/armada-bot/files && ps -eo pid,etime,args | grep -a "bot.py" | grep -av grep' </dev/null

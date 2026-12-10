@@ -1,0 +1,116 @@
+"""📦 «Загрузился» (Евгений 1.12: «когда нажал „загрузился“, водителю приходил адрес выгрузки с контактом»).
+Водителю — адрес выгрузки и контакт из заявки этого заказа; нет заявки — маршрут заказа. Админам — «загрузился»."""
+import logging
+
+from aiogram import Dispatcher
+from aiogram.types import CallbackQuery
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import config
+from utils import trip_status
+
+
+def unload_text(fields, track_route=''):
+    if fields.get('unload'):
+        lines = ['📦 Загрузились — едем на выгрузку:', f'🏁 Выгрузка: {fields["unload"]}']
+        if fields.get('unload_contact'):
+            lines.append(f'📞 Контакт на выгрузке: {fields["unload_contact"]}')
+        return '\n'.join(lines)
+    return '📦 Загрузились.' + (f' Маршрут заказа: {track_route}' if track_route else '') + \
+        '\nАдреса выгрузки в заявке нет — уточните у диспетчера.'
+
+
+def _words(text):
+    import re
+    return {w for w in re.findall(r'[а-яёa-z]{4,}', (text or '').lower().replace('ё', 'е'))}
+
+
+def today_zayavka(uid, route=''):
+    """Заявка водителя на сегодня, ещё без заказа: отправленная или закреплённая (zq.mine), иначе последняя сегодняшняя
+    этого водителя; 1.12 — а если водитель у заявки не выбран (файл присылали заново) — сегодняшняя заявка, адреса
+    которой совпадают с маршрутом заказа («Головнина 11 — Ольгинская дорога 2»)."""
+    import datetime
+    from utils import zayavka_queue as zq
+    from utils.zayavka_remind import load_at
+    now = datetime.datetime.now()
+    zid, meta = zq.mine(uid, now)
+    if zid:
+        return zid, meta
+    days = (now.date(), now.date() - datetime.timedelta(days=1))  # заказчик мог прислать заявку со вчерашней датой
+    free = [(z, m) for z, m in zq._all() if not m.get('track_id') and not m.get('cancelled')
+            and load_at(m.get('fields', {}), now)[0] in days]
+    mine = [(z, m) for z, m in free if m.get('rider_id') == uid and load_at(m.get('fields', {}), now)[0] == now.date()]
+    if mine:
+        return mine[-1]
+    want = _words(route)
+    best = max(((len(want & _words(f"{m['fields'].get('load')} {m['fields'].get('unload')}")), z, m)
+                for z, m in free if not m.get('rider_id') or m.get('rider_id') == uid), default=None,
+               key=lambda x: (x[0], x[1]))
+    return (best[1], best[2]) if best and best[0] >= 2 else (None, None)
+
+
+async def order_fields(uid, track):
+    """Поля заявки заказа; заказ без связи — сегодняшняя заявка водителя (связываем: заказчик и ставка — в таблицу)."""
+    from utils import zayavka_queue as zq
+    try:
+        if not track:
+            return {}
+        zid, meta = zq.for_track(track.id, driver=True)
+        if not zid:  # 1.12: заказ открыт без связи (маршрут вписан руками)
+            zid, meta = today_zayavka(uid, getattr(track, 'track', ''))
+            if zid:
+                from handlers.user.zayavka_link import link_order
+                await link_order(zid, track.id)
+        fields = dict((meta or {}).get('fields', {}))
+        from utils.note_fields import merge  # 1.12: и то, что дописали к заявке («Выгрузка: …, Контакт: …»)
+        for note in (meta or {}).get('extra', []):
+            fields, _ = merge(fields, note)
+        return fields
+    except Exception:
+        logging.exception('Заказ: заявка заказа')
+        return {}
+
+
+async def _track(db, uid):
+    from utils.db_query import get_all_tracks_by_user_id
+    active = [t for t in await get_all_tracks_by_user_id(db, uid) if t.status == 'active']
+    return max(active, key=lambda t: t.id) if active else None
+
+
+async def order_info(query: CallbackQuery, db: AsyncSession):
+    """«📋 Адреса заказа» — загрузка и выгрузка с контактами, шаги не трогает."""
+    from handlers.user.zayavka_link import load_text
+    track = await _track(db, query.from_user.id)
+    f = await order_fields(query.from_user.id, track)
+    if not f:
+        await query.message.answer('📋 Заявки к этому заказу нет.' + (f' Маршрут: {track.track}' if track else '')
+                                   + '\nАдреса уточните у диспетчера.')
+        return
+    tail = '\n'.join(x for x in (f'🏁 Выгрузка: {f.get("unload") or "—"}',
+                                   f'📞 Контакт на выгрузке: {f["unload_contact"]}' if f.get('unload_contact') else '') if x)
+    await query.message.answer(load_text(f).replace('🚛 Едем на загрузку:', '📋 Заказ:') + '\n' + tail)
+
+
+async def loaded(query: CallbackQuery, db: AsyncSession):
+    from utils.db_query import get_rider_by_user_id
+    from utils.service import choose_menu
+    uid = query.from_user.id
+    track = await _track(db, uid)
+    fields = await order_fields(uid, track)
+    trip_status.set_loaded(uid)
+    markup = await choose_menu(uid, db)
+    from handlers.user.no_docs import BTN  # 2.12: на погрузке документы не дали — фото и письмо заказчику
+    markup.inline_keyboard.insert(0, [BTN])
+    await query.message.answer(unload_text(fields, track.track if track else ''), reply_markup=markup)
+    rider = await get_rider_by_user_id(db, uid)
+    name = rider.username if rider else 'Водитель'
+    for admin in config.admin:
+        try:
+            await query.bot.send_message(admin, f'📦 {name} загрузился, едет на выгрузку: {fields.get("unload") or "—"}')
+        except Exception:
+            pass
+
+
+def register_loaded(dp: Dispatcher):
+    dp.register_callback_query_handler(loaded, lambda c: c.data == 'loaded', state='*')
+    dp.register_callback_query_handler(order_info, lambda c: c.data == 'order_info', state='*')

@@ -1,0 +1,27 @@
+name: ДИАГ — журнал бота по слову (только чтение)
+
+# 2.12: «бот по закрытии смены не спросил сколько топлива» (закрывал через MAX) — строки журнала bot.log по шаблону
+# и ошибки рядом. Ничего не меняем, токены в журнал не пишутся.
+on:
+  workflow_dispatch:
+    inputs:
+      pattern: { description: 'Что искать (grep -E)', default: 'смен|топлив|fuel|Traceback|Error|MAX' }
+      lines: { description: 'Сколько последних строк', default: '80' }
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}", PAT: "${{ github.event.inputs.pattern }}", N: "${{ github.event.inputs.lines }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          printf '%s\n%s\n' "$PAT" "$N" > /tmp/args
+          sshpass -e scp -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no /tmp/args root@206.223.248.118:/tmp/diag_args
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot; PAT=$(sed -n 1p /tmp/diag_args); N=$(sed -n 2p /tmp/diag_args)
+            date; echo "== последние $N строк по шаблону"
+            grep -a -n -i -E "$PAT" bot.log | tail -n "$N" | cut -c1-260
+            echo "== последние 40 строк журнала"; tail -n 40 bot.log | cut -c1-260
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-300

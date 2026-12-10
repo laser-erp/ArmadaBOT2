@@ -1,0 +1,34 @@
+name: СЕРВЕР — письмо менеджеру Почты России про возврат писем и акт сверки (разово)
+
+# 8.12: Евгений: «подготовь и отправь» (вопрос про плату за возврат заказных писем, срок хранения, акт сверки и закрывающие).
+# Отправка с info@ тем же способом, что письма бота. Только вручную, один раз.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 90 venv/bin/python - <<"PY"
+          from utils import mailer, mail_sign
+          to = "Arepeva.N@russianpost.ru"
+          subject = "Договор 7820024329-ОФ: вопросы по возврату заказных писем и закрывающим документам"
+          intro = ("Добрый день, Наталья Валентиновна!\n\nООО «АРМАДА» (ИНН 7802655283), договор 7820024329-ОФ от 01.12.2026. "
+                   "Отправляем заказные письма через «Почта Бизнес» (вид — заказное письмо, без разряда, без уведомления о вручении). "
+                   "Просим пояснить:")
+          items = ["1. Если заказное письмо не получено адресатом и по окончании срока хранения возвращается отправителю — взимается ли с нас плата за возврат? Если да, то по какому тарифу и откуда списывается (онлайн-баланс или иначе)?",
+                   "2. Какой срок хранения таких писем в отделении?",
+                   "3. Где и как получать акт сверки и закрывающие документы (акт, счёт-фактуру) по расходам с онлайн-баланса — в личном кабинете или по ЭДО?"]
+          outro = "Заранее спасибо за ответ."
+          sign = mail_sign.info_text()
+          body = intro + "\n\n" + "\n".join(items) + "\n\n" + outro + "\n\n--\n" + sign
+          mid = mailer.send(to, subject, body, [], "", (intro, items, outro), sign, "info")
+          print("ОТПРАВЛЕНО на", to, "| Message-ID:", mid)
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password"

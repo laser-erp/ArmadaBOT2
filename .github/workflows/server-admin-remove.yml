@@ -1,0 +1,40 @@
+name: СЕРВЕР — убрать админа 5803525583 (водительский аккаунт на 0002)
+
+# 8.12: Евгений: «убирай» (админские уведомления не должны идти на телефон водителя). Копия config.py на сервере,
+# правка списка admin, перезапуск, проверка. Откат — вернуть копию. Только вручную.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            B=/root/armada-bot; cd $B || exit 1
+            BK=$B/config.py.bak-$(date +%Y%m%d-%H%M); cp config.py $BK && chmod 600 $BK && echo "копия: $BK"
+            venv/bin/python - <<"PY"
+          import re
+          s = open("config.py", encoding="utf-8").read()
+          m = re.search(r"^admin\s*=\s*\[([^\]]*)\]", s, re.M)
+          assert m, "строка admin не найдена"
+          ids = [x.strip() for x in m.group(1).split(",") if x.strip()]
+          print("было:", ids)
+          assert "321922402" in ids, "второго админа нет — не трогаю"
+          new = [x for x in ids if x != "5803525583"]
+          s = s[:m.start()] + "admin = [" + ", ".join(new) + "]" + s[m.end():]
+          open("config.py", "w", encoding="utf-8").write(s)
+          print("стало:", new)
+          PY
+            venv/bin/python -m py_compile config.py || { echo "ошибка в config.py — откат"; cp $BK config.py; exit 1; }
+            L0=$(wc -l < bot.log)
+            for p in $(pgrep -f "venv/bin/python -u bot.py"); do [ "$(readlink /proc/$p/cwd)" = "$B" ] && kill $p && echo "остановлен $p"; done; sleep 3
+            setsid -f bash -c "cd $B && exec env PYTHONUNBUFFERED=1 venv/bin/python -u bot.py >> bot.log 2>&1 < /dev/null" < /dev/null > /dev/null 2>&1
+            sleep 15
+            if pgrep -f "venv/bin/python -u bot.py" >/dev/null && ! tail -n +$L0 bot.log | grep -aq Traceback; then echo "✅ бот работает"; venv/bin/python -c "import config; print(\"admin:\", list(config.admin))"
+            else echo "❌ не поднялся — откат"; cp $BK config.py; setsid -f bash -c "cd $B && exec env PYTHONUNBUFFERED=1 venv/bin/python -u bot.py >> bot.log 2>&1 < /dev/null" < /dev/null > /dev/null 2>&1; sleep 10; pgrep -f "venv/bin/python -u bot.py" >/dev/null && echo "откат: бот работает" || echo "ОТКАТ НЕ ПОМОГ"; fi
+          ' </dev/null 2>&1 | grep -v -i "token\|password"

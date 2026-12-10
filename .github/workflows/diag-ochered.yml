@@ -1,0 +1,47 @@
+name: ДИАГ — состояние заявок (очередь, отправка, выполнение; только чтение)
+
+# 25.11: «какого хрена пришла заявка на 14:00?» — смотрим статусы последних заявок. Только поля статуса,
+# дата/время и адрес загрузки; телефоны, паспорт, текст заявки не выводим. Ничего не меняем. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot/files/zayavki 2>/dev/null || { echo "нет папки заявок"; exit 0; }
+            date
+            /root/armada-bot/venv/bin/python - <<"PY"
+          import json, os, re
+          keys = ("rider_name", "sent", "sent_at", "queued", "queued_at", "accepted_at", "done", "done_at", "track_id",
+                  "replaced_by", "reminded", "warned", "evening_done", "before_done", "message_id", "notice_id")
+          for z in sorted(os.listdir("."))[-12:]:
+              try:
+                  m = json.load(open(z + "/meta.json", encoding="utf-8"))
+              except Exception as e:
+                  print(z, "нет meta", e); continue
+              f = m.get("fields", {})
+              print("====", z, "|", f.get("date"), f.get("time"), "|", (f.get("customer") or "")[:30], "|", re.sub(r"\d{6,}", "#", (f.get("load") or ""))[:60])
+              print("    ", {k: m.get(k) for k in keys if m.get(k) not in (None, False, "")})
+          PY
+            echo "---- последние 8 заказов бота (номер, водитель, статус, время, маршрут)"
+            cd /root/armada-bot && /root/armada-bot/venv/bin/python - <<"PY"
+          import asyncio, config
+          from sqlalchemy.ext.asyncio import create_async_engine
+          from sqlalchemy import text
+          async def main():
+              e = create_async_engine(config.DATABASE_URL)
+              async with e.connect() as c:
+                  r = await c.execute(text("select id, user_id, status, time, time_end, left(track, 60) from tracking order by id desc limit 8"))
+                  for row in r: print(row)
+          asyncio.run(main())
+          PY
+            echo "---- лог бота (заявки/очередь), последние строки"
+            journalctl --no-pager -n 4000 2>/dev/null | grep -iE "Заявка|очеред" | tail -20 | cut -c1-200
+          ' </dev/null 2>&1 | cut -c1-260

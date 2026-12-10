@@ -1,0 +1,33 @@
+name: ДИАГ — что бот прочитал из последних заявок (только чтение)
+
+# 24.11: «📄 Заявка» на сервере читает заявку АТП-15 хуже, чем в тестах. Показываем распознанный текст двух
+# последних заявок. Паспорт, удостоверение, телефоны, счета, ИНН — скрыты. Ничего не меняем. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot/files/zayavki 2>/dev/null || { echo "нет папки заявок"; exit 0; }
+            for d in $(ls -1d */ | sort | tail -3); do
+              echo "=================== $d"; ls -la "$d" | tail -n +2
+              /root/armada-bot/venv/bin/python - "$d" <<"PY"
+          import json, re, sys
+          m = json.load(open(sys.argv[1] + "meta.json", encoding="utf-8"))
+          print("вид:", m.get("how"), "| файл:", m.get("src", "").rsplit("/", 1)[-1])
+          f = {k: v for k, v in m.get("fields", {}).items() if k not in ("inn",)}
+          print("поля:", json.dumps(f, ensure_ascii=False))
+          for line in m.get("text", "").splitlines():
+              if re.search(r"паспорт|выдан|удостовер|уфмс|апатит|отделом|e-mail|@", line, re.I):
+                  continue
+              line = re.sub(r"\d[\d \-()]{8,}\d", "#####", line)
+              print("|", line)
+          PY
+            done' </dev/null 2>&1 | cut -c1-220

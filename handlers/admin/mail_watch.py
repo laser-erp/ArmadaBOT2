@@ -1,0 +1,203 @@
+"""Раз в 5 минут — новые письма в ящике заявок (utils/mailbox.py): каждое вложение разбираем сами.
+Заявка → карточка админу «📧 Новая заявка из почты» с выбором водителя (дальше всё как при пересылке файла);
+карточка предприятия / договор → реквизиты в «Заказчики»; остальное — коротко «не заявка»."""
+import datetime
+import logging
+import os
+import shutil
+
+from aiogram import Dispatcher
+
+import config
+from utils import bank_store, zayavka_store as store
+from utils.busy import run
+
+DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'files', 'mail')
+
+
+class _Admins:
+    """Как message.answer, но всем админам (для try_card)."""
+    def __init__(self, bot):
+        self.bot = bot
+
+    async def answer(self, text, **kw):
+        for a in config.admin:
+            await self.bot.send_message(a, text, **kw)
+
+
+def _sender(letter):
+    """Почта, с которой пришло письмо (Reply-To, иначе From) — контактная почта заказчика (Евгений 30.11).
+    Наши ящики (@armada.sx) — не заказчик: пустая строка."""
+    from email.utils import parseaddr
+    addr = parseaddr(letter.get('reply_to') or letter.get('from') or '')[1].lower()
+    from utils import company
+    return '' if not addr or company.is_ours(addr) else addr
+
+
+async def _zayavka(bot, letter, name, path, text, how, fields, mark=''):
+    from handlers.admin.zayavka import summary, _btn
+    from aiogram.types import InlineKeyboardMarkup
+    from utils.db_query import get_users
+    from utils.zayavka_resend import digest
+    zid = store.new()
+    src = store.path(zid, 'src' + os.path.splitext(name)[1].lower())
+    shutil.copy(path, src)
+    fields['date'] = fields['date'].strftime('%d.%m.%Y') if fields.get('date') else ''
+    bank_store.remember_name(fields.get('customer'), fields.get('inn'))  # 30.11: заказчик — по ИНН
+    if fields.get('inn') and _sender(letter):  # 30.11: почта заказчика — с которой пришла заявка
+        bank_store.save_client(fields['inn'], email=_sender(letter), **({'name': fields['customer']}
+                               if fields.get('customer') and not bank_store.client(fields['inn']).get('name') else {}))
+    from utils.zayavka_req import remember  # 30.11: реквизиты и почтовый адрес из заявки — в карточку заказчика
+    await run(remember, text, fields)
+    meta = store.save(zid, src=src, src_hash=digest(src), how=how, text=text, fields=fields, extra=[],
+                      mail_from=letter['from'], mail_subject=letter['subject'], mail_box=letter.get('box', ''),
+                      mail_reply_to=_sender(letter), mail_message_id=letter.get('message_id', ''),
+                      mail_contact=__import__('utils.mail_contact').mail_contact.line(letter.get('body')))  # 7.12: логист из подписи письма
+    from utils.zayavka_glue import glue  # 1.12: заказ по этой заявке уже идёт/закрыт — привязать
+    glued = await glue(bot, zid, meta)
+    async with bot['session_factory']() as db:
+        riders = await get_users(db)
+    m = InlineKeyboardMarkup(row_width=2)
+    m.add(*[_btn(f'👤 {r.username}', f'zv_r_{r.user_id}') for r in riders])
+    m.row(_btn('✍️ Подписать заявку', 'zv_sign'), _btn('🧾 Счёт / акт', 'bk_z'))  # 30.11
+    m.add(_btn('🚫 Отмена', 'zv_cancel'))
+    __import__('handlers.admin.post_addr').admin.post_addr.add(m, fields.get('inn'), store.load(zid).get('track_id') or '')
+    from middlewares.zv_tag import tag  # 1.12: кнопки помнят свою заявку
+    tag(m, zid)
+    dp = Dispatcher.get_current()
+    for a in config.admin:
+        if dp:  # кнопки «👤 водитель» работают с заявкой из «zv» — как после пересылки файла
+            await dp.current_state(chat=a, user=a).update_data(zv=zid)
+        await bot.send_message(a, f'📧 Новая заявка из почты ({letter.get("box", "")})\nОт: {letter["from"]}'
+                                  + (f'\nЛогист: {meta["mail_contact"]}' if meta.get('mail_contact') else '')
+                                  + f'\nТема: {letter["subject"]}{mark}\n\n'
+                                  + summary(meta) + ('\n\n' + glued if glued else '\n\nКому отправить?'),
+                               reply_markup=m)
+
+
+from handlers.admin.mail_relearn import _relearn  # noqa: E402  (1.12: вынесено без изменений)
+
+
+from utils.mail_own import decor as _decor, own as _own  # noqa: E402  (4.12: вынесено — файл > 200 строк)
+
+
+async def _pochta(bot, letter):
+    from utils.pochta_token import from_letter
+    text = await run(from_letter, letter)
+    if text:
+        await _Admins(bot).answer(text)
+    return bool(text)
+
+
+def _drop(letter):
+    for _, path in letter['files']:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+async def check_job(bot):
+    from utils import mailbox
+    from handlers.admin.mail_check import reload_config
+    reload_config()  # 30.11: новый пароль в config.py подхватывается без перезапуска
+    os.makedirs(DIR, exist_ok=True)
+    try:
+        await _relearn(bot)  # 30.11: после доучивания — отложенные документы заново
+    except Exception:
+        logging.exception('Почта: повторное распознавание')
+    for box in mailbox.boxes():  # info@ и buh@
+        await _check_box(bot, box)
+
+
+async def _check_box(bot, box):
+    from utils import mailbox
+    user = box[1]
+    all_st = bank_store.load('mail')
+    st = all_st.get(user, {})
+    try:
+        last, letters = await run(mailbox.fetch_new, st.get('last_uid'), DIR, box)
+    except Exception as e:
+        fails = st.get('fails', 0) + 1  # 1.12: сервер почты ночью/утром иногда не отвечает 1–2 раза — это не повод писать
+        if isinstance(e, (TimeoutError, OSError)) and fails < 4:
+            logging.warning('Почта: %s не ответила (%s), попытка %s — проверю через 5 мин', user, type(e).__name__, fails)
+        else:
+            logging.exception('Почта: не зашли в ящик %s', user)
+        all_st[user] = {**st, 'fails': fails}
+        today = datetime.date.today().isoformat()
+        if fails >= 4 and st.get('error_day') != today:  # ~20 мин подряд не работает — сообщить, раз в день
+            all_st[user]['error_day'] = today
+            await _Admins(bot).answer(f'📧 Почта {user} не отвечает уже ~20 минут: {str(e)[:150]}. '
+                                      'Письма не пропадут — прочитаю, как только почта заработает.')
+        bank_store.save('mail', all_st)
+        return
+    if st.get('error_day'):  # 30.11: была ошибка входа — сказать, что почта снова работает (только если писали о сбое)
+        await _Admins(bot).answer(f'✅ Почта {user} снова работает — письма читаю.')
+    all_st[user] = {**st, 'last_uid': last, 'error_day': '', 'fails': 0}
+    bank_store.save('mail', all_st)
+    from handlers.admin.bank_card import try_card
+    from utils.zayavka_read import read
+    from handlers.admin.mail_reply import is_reply, notify
+    for letter in letters:
+        if letter.get('full') and await _pochta(bot, letter):  # 1.12: письмо с токеном API Почты
+            continue
+        if is_reply(letter):  # 4.12 (ответ «ВетерЭкспресс»): наш logo.png в цитате — не документ
+            letter['files'] = [(n, p) for n, p in letter['files'] if not _decor(n, p)]
+        if not letter['files'] and is_reply(letter):  # 25.11: вопрос заказчика в ответ на счёт/акт
+            await notify(bot, letter, user)
+            continue
+        if _own(letter):  # 26.11: наша же копия письма со счётом (Bcc себе) — не заявка и не карточка заказчика
+            _drop(letter)
+            continue
+        from utils.mail_kind import handle as by_kind  # 7.12: счёт поставщика, уведомление, чек, реклама — не заявки
+        if await by_kind(_Admins(bot), letter):
+            _drop(letter)
+            continue
+        from utils.mail_sigimg import strip, with_body  # 9.12: картинки подписи — не документы
+        strip(letter)
+        if not letter['files']:  # 3.12: письмо без вложений и не ответ на наше (Лунев: «Оплата до 08.12…») — молча пропадало
+            if not await run(__import__('utils.mail_spam').mail_spam.quiet, letter):
+                await notify(bot, letter, user)
+            _drop(letter)
+            continue
+        skipped, zs = [], []
+        letter['box'] = user
+        from utils.doc_kind import kind
+        for name, path in letter['files']:
+            try:
+                text, how, fields = await run(read, path)
+            except Exception:
+                skipped.append(f'{name} — не прочитал')
+                from utils.learn_log import note
+                note('Не прочитал файл из почты', f'{name} от {letter.get("from")}', [path])
+                continue
+            k, title = kind(text, fields)
+            if k == 'zayavka':  # 30.11: одна заявка в Word и PDF — берём ту, где бот нашёл больше пунктов
+                zs.append((name, path, text, how, fields))
+            elif k in ('card', 'contract', 'unknown') and await try_card(_Admins(bot), text, fields, _sender(letter)):
+                pass  # карточка/договор заказчика — реквизиты записаны
+            else:  # 30.11 (Евгений: «понимать, какие мне присылают документы») — назвать, что пришло
+                skipped.append(f'{name} — {title}')
+                if k not in ('receipt_post',):
+                    if k == 'unknown':
+                        from utils import relearn
+                        relearn.add(path, name, letter, k, [])
+                    from utils.learn_log import note
+                    note(f'Документ из почты: {title}', f'{name} от {letter.get("from")}:\n{(text or "")[:1200]}', [path])
+        if zs:
+            from utils.zayavka_read import _missing
+            name, path, text, how, fields = min(zs, key=lambda z: len(_missing(z[4])))
+            if _missing(fields):  # 30.11: журнал для Claude — что не нашёл в заявке из почты (с файлом)
+                from utils import relearn  # и отложить: после доучивания бот прочитает заново
+                relearn.add(path, name, letter, 'zayavka', _missing(fields))
+                from utils.learn_log import note
+                note('Заявка из почты: не нашёл ' + ', '.join(_missing(fields)),
+                     f'{name} ({how}) от {letter.get("from")}:\n{(text or "")[:1300]}', [path])
+            await _zayavka(bot, letter, name, path, text, how, fields)
+            skipped += [f'{z[0]} — та же заявка (взял {name})' for z in zs if z[0] != name]
+        if skipped and not zs and await run(__import__('utils.mail_spam').mail_spam.quiet, letter):  # 1.12: рассылка от незнакомого — в журнал, не в чат
+            skipped = []
+        if skipped:
+            await _Admins(bot).answer(with_body(letter, f'📧 {user}: письмо от {letter["from"]} «{letter["subject"]}»:\n'
+                                                + '\n'.join(f'📎 {x}' for x in skipped)))
+        _drop(letter)

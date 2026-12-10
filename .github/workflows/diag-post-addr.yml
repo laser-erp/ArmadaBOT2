@@ -1,0 +1,29 @@
+name: ДИАГ — почтовые адреса заказчиков в заявках (только чтение)
+
+# 1.12 (Евгений: «посмотри существующие заявки, чтобы лишний раз не просить адрес, который есть в заявке»):
+# по каждой заявке — заказчик, ИНН, адрес в карточке и куски текста вокруг «почт…/корреспонд…/оригинал…». Ничего не пишет.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && venv/bin/python - <<"PY"
+          import re
+          from utils import bank_store, zayavka_queue as zq
+          for z, m in zq._all():
+              f, t = m.get("fields") or {}, " ".join((m.get("text") or "").split())
+              inn = f.get("inn") or ""
+              print("====", z, "|", (f.get("customer") or "")[:50], "| ИНН", inn, "| в карточке:",
+                    (bank_store.client(inn).get("post_address") if inn else "") or "—")
+              for x in re.finditer(r"(?i)почтов|корреспонд|оригинал|юр\w*\.?\s*адрес|фактич\w*\s*адрес", t):
+                  print("   …", t[max(0, x.start() - 40):x.start() + 160])
+          PY
+          '

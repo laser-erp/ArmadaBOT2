@@ -1,0 +1,157 @@
+"""Почтовый ящик заявок (Евгений 25.11: «а кто тогда будет смотреть почту?» → ящик info@armada.sx, сервер
+mail.armada.sx — MX переделали 25.11). Только ЧИТАЕМ: письма не удаляем, не отмечаем прочитанными (BODY.PEEK).
+Ящик и пароль — config.IMAP_USER / IMAP_PASSWORD (info@armada.sx). Какие письма уже видели — по UID."""
+import email
+import imaplib
+import os
+import re
+import ssl
+from email.header import decode_header, make_header
+
+import config
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXT = ('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.rtf', '.jpg', '.jpeg', '.png', '.heic', '.txt')
+
+
+def settings():
+    # 25.11: читаем info@ (IMAP_*), отправляем с buh@ (SMTP_*, utils/mailer.py) — ящики разные, не путаем
+    user = getattr(config, 'IMAP_USER', '')
+    password = getattr(config, 'IMAP_PASSWORD', '')
+    host = getattr(config, 'IMAP_HOST', '') or ('imap.mail.ru' if user.endswith(('@mail.ru', '@bk.ru', '@inbox.ru', '@list.ru'))
+                                                else 'mail.' + user.split('@')[-1] if '@' in user else '')
+    return host, user, password
+
+
+def _host(user):
+    return getattr(config, 'IMAP_HOST', '') or ('imap.mail.ru' if user.endswith(('@mail.ru', '@bk.ru', '@inbox.ru', '@list.ru'))
+                                                else 'mail.' + user.split('@')[-1] if '@' in user else '')
+
+
+def boxes():
+    """25.11 (Евгений: «а если будут писать на buh@armada.sx») — читаем оба ящика: info@ (IMAP_*) и buh@ (SMTP_*)."""
+    out = []
+    for u, p in (('IMAP_USER', 'IMAP_PASSWORD'), ('SMTP_USER', 'SMTP_PASSWORD')):
+        user, password = getattr(config, u, ''), getattr(config, p, '')
+        if user and password and user not in [b[1] for b in out]:
+            out.append((_host(user), user, password))
+    return out
+
+
+def enabled():
+    return bool(boxes())
+
+
+def _text(value):
+    try:
+        return str(make_header(decode_header(value or '')))
+    except Exception:
+        return value or ''
+
+
+def _connect(box_settings=None):
+    """1.12 (Евгений: «почему почтовый сервер не отвечает?»): каждый вход — замер по шагам в files/mail_probe.csv
+    (utils/mail_probe): имя сервера → подключение+TLS → вход. Где оборвалось и сколько секунд шло — видно по строкам."""
+    from utils import mail_probe
+    host, user, password = box_settings or settings()
+    probe = mail_probe.Probe(host, user)
+    try:
+        with probe.step('dns'):
+            import socket
+            socket.getaddrinfo(host, 993)
+        try:
+            with probe.step('ssl993'):
+                box = imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context(), timeout=30)
+        except Exception:
+            with probe.step('tls143'):
+                box = imaplib.IMAP4(host, 143, timeout=30)
+                box.starttls(ssl_context=ssl.create_default_context())
+        with probe.step('login'):
+            box.login(user, password)
+    finally:
+        probe.save()
+    return box
+
+
+def body_text(m):
+    """Текст письма без цитаты (25.11: вопрос заказчика в ответ на счёт — показать админу)."""
+    part = next((p for p in m.walk() if p.get_content_type() == 'text/plain' and not p.get_filename()), None)
+    if part is None:
+        html = next((p for p in m.walk() if p.get_content_type() == 'text/html'), None)
+        raw = html.get_payload(decode=True).decode(html.get_content_charset() or 'utf-8', 'replace') if html else ''
+        raw = re.sub(r'(?is)<(style|head|script)\b.*?</\1\s*>', ' ', raw)  # 7.12: CSS Билайна/Авито — не текст
+        raw = re.sub(r'<br\s*/?>|</p>|</div>', '\n', raw)
+        text = re.sub(r'<[^>]+>', '', raw)
+    else:
+        text = part.get_payload(decode=True).decode(part.get_content_charset() or 'utf-8', 'replace')
+    # 26.11: Roundcube пишет ответ ПОД цитатой — цитату (">") и строку «… писал(а) 25.11.2026 23:24:» пропускаем,
+    # текст и над, и под цитатой оставляем. Обрываем только на «-----Исходное сообщение-----» (дальше — старое письмо).
+    import html as _html
+    text = _html.unescape(text)  # 1.12: «&lt;», «&#x1f4ce;» из HTML-писем — обычным текстом
+    lines = []
+    for line in text.splitlines():
+        if re.match(r'\s*(-{2,}|_{3,}).*(Original|Исходное|Пересылаемое)', line):
+            break
+        # 1.12 (ответ «Ракеты» из Яндекс Почты с телефона): цитата без «>» начинается с «Кому: …» / «From: …» /
+        # «08:12, 1 декабря 2026 г., "ООО «АРМАДА»" <info@armada.sx>:» — дальше наше же письмо
+        if re.match(r'\s*(Кому|To|От|From|Отправлено|Sent)\s*:', line) and lines \
+                or re.search(r'\d{4}.*<[^>]+@[^>]+>\s*:\s*$', line) \
+                or re.match(r'\s*-- ?\s*$', line):
+            break
+        if line.lstrip().startswith('>') or re.match(r'.*(писал|wrote).*:\s*$', line.strip()):
+            continue
+        lines.append(line)
+    out = '\n'.join(lines)
+    # 7.12 (Авито: «@media only screen{html{min-height…}}» в чате) — CSS в тексте письма убираем
+    for _ in range(3):
+        out = re.sub(r'@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}', ' ', out)
+    out = re.sub(r'(?:[.#]?[A-Za-z0-9_\-]+(?:[ .#>:,\-]+[A-Za-z0-9_\-]+)*\s*\{[^{}]*:[^{}]*\}\s*)+', ' ', out)
+    return re.sub(r'\n{3,}', '\n\n', re.sub(r'[ \t]{2,}', ' ', out)).strip()[:1500]
+
+
+def _full_text(m):
+    """Весь текст письма (все части, без обрезки) — для письма с настройками API Почты (utils/pochta_token)."""
+    out = []
+    for p in m.walk():
+        if p.get_content_type() in ('text/plain', 'text/html'):
+            raw = p.get_payload(decode=True) or b''
+            out.append(re.sub(r'<[^>]+>', ' ', raw.decode(p.get_content_charset() or 'utf-8', 'replace')))
+    return '\n'.join(out)
+
+
+def fetch_new(last_uid, folder_dir, box_settings=None):
+    """(новый last_uid, [{uid, from, subject, files:[(имя, путь)]}]). last_uid None — первый раз: только запомнить."""
+    box = _connect(box_settings)
+    try:
+        box.select('INBOX', readonly=True)
+        _, data = box.uid('search', None, 'ALL')
+        uids = [int(x) for x in (data[0] or b'').split()]
+        if not uids:
+            return last_uid or 0, []
+        if last_uid is None:
+            return max(uids), []
+        out = []
+        for uid in [u for u in uids if u > last_uid][:20]:
+            _, msg = box.uid('fetch', str(uid), '(BODY.PEEK[])')
+            m = email.message_from_bytes(msg[0][1])
+            files = []
+            for part in m.walk():
+                name = _text(part.get_filename())
+                if not name or not name.lower().endswith(EXT):
+                    continue
+                safe = re.sub(r'[^\w.\-]+', '_', name)[-80:]
+                path = os.path.join(folder_dir, f'{uid}_{len(files)}_{safe}')
+                with open(path, 'wb') as f:
+                    f.write(part.get_payload(decode=True) or b'')
+                files.append((name, path))
+            out.append({'uid': uid, 'from': _text(m.get('From')), 'subject': _text(m.get('Subject')), 'files': files,
+                        'message_id': m.get('Message-ID', ''), 'reply_to': m.get('Reply-To') or m.get('From', ''),
+                        'in_reply_to': ' '.join(x for x in (m.get('In-Reply-To'), m.get('References')) if x),
+                        'body': body_text(m),
+                        **({'full': _full_text(m)} if b'pochta.ru' in msg[0][1] else {})})  # 1.12: настройки API Почты
+        return max(uids), out
+    finally:
+        try:
+            box.logout()
+        except Exception:
+            pass

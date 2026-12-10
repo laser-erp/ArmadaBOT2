@@ -1,0 +1,38 @@
+name: ДИАГ — письма и «сдано на почте» по заказам (только чтение)
+
+# 8.12: «почему снова пишешь, что Геотехнология не отправлена» — docs.json (docs_sent, status), записи писем (handed, track), статусы почты.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 60 venv/bin/python - <<"PY"
+          from utils import bank_store
+          from utils.sent_sync import _letters
+          docs, let, st = bank_store.load("docs"), _letters(), bank_store.load("post_status")
+          for k, d in docs.items():
+              t = str(d.get("track_id") or "")
+              if t in ("16", "18", "19", "21", "82"):
+                  rec = let.get("armada-" + t) or {}
+                  print("DOC", t, d.get("name"), {x: d.get(x) for x in ("bill", "status", "docs_sent", "track")}, "LETTER", rec, "POST", st.get(str(rec.get("track") or d.get("track") or "")))
+          from utils import pochta_otpravka as po, post_track
+          for t in ("80204028171025", "80204028171032", "80204028171056"):
+              try:
+                  x = [i for i in po._call("GET", "/1.0/shipment/search", params={"query": t}).json() if str(i.get("barcode")) == t][0]
+                  print("SHIP", t, {k: v for k, v in x.items() if "date" in k or "oper" in k or "status" in k})
+              except Exception as e:
+                  print("SHIP", t, "ошибка", str(e)[:200])
+              try:
+                  print("HIST", t, post_track.history(t))
+              except Exception as e:
+                  print("HIST", t, "ошибка", str(e)[:200])
+          PY
+          '

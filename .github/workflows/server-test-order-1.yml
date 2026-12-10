@@ -1,0 +1,21 @@
+name: База — тестовый заказ №1 → статус test (ок Евгения 19.11)
+
+# Евгений 19.11 «Да»: заказ №1 «Сертолово» — тестовый (ночь 16.11). Статус test — уходит из «Рассчитать заказ» и проверки оплат.
+# Только строка tracking id=1 и только если она unpay. Ничего не удаляется. Бот не перезапускается. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            q() { sudo -u postgres psql -d bot_ride -At -F " | " -c "$1"; }
+            echo "== до:"; q "select id,status,track from tracking where id=1"
+            echo "== обновлено строк:"; q "update tracking set status=\$\$test\$\$ where id=1 and status=\$\$unpay\$\$ returning id,status"
+            echo "== после:"; q "select id,status,track from tracking where id=1"' </dev/null

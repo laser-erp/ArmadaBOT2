@@ -1,0 +1,41 @@
+name: ДИАГ — работает ли Yandex Vision OCR (только чтение)
+
+# 1.12: распознавание фото через Яндекс вместо Tesseract. Пробная картинка «ИНН 6685207237» рисуется на сервере,
+# один запрос к ocr.api.cloud.yandex.net тем же ключом, что YandexGPT. Ключ не печатаем, в боте ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && venv/bin/python - <<"PY"
+          import base64, io, requests
+          from PIL import Image, ImageDraw, ImageFont
+          from utils import llm_fields
+          cfg = llm_fields._cfg()
+          img = Image.new("L", (900, 200), 255)
+          d = ImageDraw.Draw(img)
+          try:
+              f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 48)
+          except Exception:
+              f = ImageFont.load_default()
+          d.text((20, 60), "ИНН 6685207237 КПП 668501001", fill=0, font=f)
+          buf = io.BytesIO(); img.save(buf, "JPEG")
+          body = {"mimeType": "JPEG", "languageCodes": ["ru", "en"], "model": "page",
+                  "content": base64.b64encode(buf.getvalue()).decode()}
+          r = requests.post("https://ocr.api.cloud.yandex.net/ocr/v1/recognizeText", json=body, timeout=40,
+                            headers={"Authorization": f"Api-Key {cfg[0]}", "x-folder-id": cfg[1]})
+          print("Vision OCR:", r.status_code)
+          try:
+              print("текст:", r.json()["result"]["textAnnotation"]["fullText"][:200])
+          except Exception:
+              print(r.text[:400])
+          PY
+          '

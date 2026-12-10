@@ -1,0 +1,39 @@
+name: "ДИАГ — адреса писем о дате оплаты (только чтение)"
+
+# 3.12: вопросы об оплате ушли «Ракете». Показываем: какие письма о дате оплаты ушли и куда; для каждого
+# неоплаченного рейса — заказ, ИНН и все адреса, которые знает бот (с источником). Ничего не меняем и не шлём.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            cd /root/armada-bot && timeout 90 venv/bin/python - <<"PY"
+          from utils import bank_store, pay_ask, zayavka_queue as zq
+          from handlers.admin.order_docs import options
+          from gs import pay_calendar as pc
+          for mid, s in bank_store.load("mail_sent").items():
+              if s.get("pay_kind") or s.get("pay_wrong"):
+                  print("SENT", s.get("pay_kind") or s.get("pay_wrong"), "->", s.get("to"), "| рейсы", s.get("pay_ask_row"), [i.get("trip") for i in s.get("pay_items") or []])
+          print("pay_ask:", bank_store.load("pay_ask"))
+          rows = pc._ws().get_all_values()
+          for r in rows[7:]:
+              r = list(r) + [""] * 16
+              if not pay_ask.open_row(r):
+                  continue
+              key = str(r[11]).strip()
+              tid = pay_ask.track_ids([key])
+              _, meta = zq.for_track(tid) if tid else (None, None)
+              inn = ((meta or {}).get("fields") or {}).get("inn", "")
+              print("ROW", key, "|", r[2], "|", r[1][:10], r[3], "| заказ", tid, "| ИНН", inn)
+              for o in (options(tid) if tid else []):
+                  print("    ", "OK " if o.get("why") in pay_ask.SURE else "НЕТ", o["to"], "—", o["why"])
+          PY
+          ' </dev/null 2>&1 | grep -v -i "token\|password" | cut -c1-400

@@ -1,0 +1,55 @@
+name: ДИАГ — склейка заявок с заказами (только чтение)
+
+# 1.12: «нажимаю „Рассчитать заказ“ — он не знает, что это заказ „Ракеты“». Смотрим: какая версия бота запущена,
+# у каких заявок есть track_id, что пишет журнал о склейке и /glue. Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            echo "---- версия"; git -C /root/armada-bot-src log -1 --format="%h %ci %s"; tail -n 5 /root/armada-bot/update.log
+            ls /root/armada-bot/handlers/admin/glue_cmd.py /root/armada-bot/utils/zayavka_glue.py 2>&1
+            echo "---- заявки за 30.11–1.12"
+            cd /root/armada-bot && venv/bin/python - <<"PY"
+          from utils import zayavka_queue as zq
+          for z, m in zq._all():
+              if z < "20261130":
+                  continue
+              f = m.get("fields") or {}
+              print(z, "| заказ:", m.get("track_id"), "| водитель:", m.get("rider_id"), m.get("rider_name"), "| sent:", m.get("sent"),
+                    "|", (f.get("customer") or "")[:30], "|", f.get("date"), "|", (f.get("load") or "")[:40], "→", (f.get("unload") or "")[:40], "|", f.get("price"))
+          PY
+            echo "---- заявка 20261201-142257-774"
+            m=/root/armada-bot/files/zayavki/20261201-142257-774; ls $m; venv/bin/python -c "import json;m=json.load(open(\"$m/meta.json\"));print(m.get(\"how\"),m.get(\"src\"),m.get(\"mail_from\"));print(m.get(\"fields\"));print(m.get(\"text\",\"\")[:700])" | sed -E "s/[0-9][0-9 ()-]{8,}[0-9]/#####/g"
+            echo "---- примечания (extra) заявок №17"
+            for z in 20261201-115342-098 20261201-142257-774; do venv/bin/python -c "import json;m=json.load(open(\"files/zayavki/$z/meta.json\"));print(\"$z\", m.get(\"extra\"), m.get(\"notes\"), {k:v for k,v in m.items() if k not in (\"text\",\"fields\")})" | sed -E "s/[0-9][0-9 ()-]{8,}[0-9]/#####/g"; done
+            echo "---- проба токена Почты"; cat files/pochta_probe.txt 2>/dev/null | head -c 6000 | sed -E "s/[0-9]{10,}/#####/g"
+            echo "---- bot.log: последние 60 строк"
+            tail -n 400 bot.log | grep -av "apscheduler" | tail -n 60 | grep -av "getUpdates" | sed -E "s/[0-9][0-9 ()-]{8,}[0-9]/#####/g" | cut -c1-220
+            echo "---- версия бота"; cat /root/armada-bot/.version 2>/dev/null; tail -n 2 /root/armada-bot/update.log
+            echo "---- bot.log: календарь / склейка / контакты"
+            grep -a -n -E "Платёжный календарь|Склейка|Контакты/маршрут|рейс 17|заказ 17" bot.log | tail -n 20
+            for n in $(grep -a -n -E "Платёжный календарь|Склейка" bot.log | tail -n 3 | cut -d: -f1); do sed -n "$((n)),$((n+14))p" bot.log; echo ....; done | sed -E "s/[0-9][0-9 ()-]{8,}[0-9]/#####/g" | cut -c1-220
+            echo "---- условие оплаты из заявок"
+            venv/bin/python -c "
+          import json
+          from utils import act_text
+          for z in (\"20261201-142257-774\", \"20261201-075923-843\"):
+              t=json.load(open(\"files/zayavki/\"+z+\"/meta.json\")).get(\"text\",\"\")
+              h=act_text.term_hint(t); print(z, \"| дней:\", act_text.term_days(h), \"|\", h)
+              i=t.lower().find(\"оплат\"); print(\"   …\", \" \".join(t[max(0,i-100):i+400].split()))
+          " | sed -E "s/[0-9][0-9 ()-]{8,}[0-9]/#####/g"
+            echo "---- ответы заказчиков (mail_replies)"
+            venv/bin/python -c "from utils import bank_store as b
+          for k,r in b.load(\"mail_replies\").items(): print(k, \"|\", r.get(\"subject\"), \"| водитель:\", r.get(\"driver\")); print(\"   \", (r.get(\"body\") or \"\").replace(chr(10), \" / \")[:400]); print(\"    для водителя:\", (r.get(\"driver_text\") or \"\").replace(chr(10), \" / \")[:300])" | sed -E "s/[0-9][0-9 ()-]{8,}[0-9]/#####/g"
+            echo "---- заказы 15–20 в базе"
+            sudo -u postgres psql -d bot_ride -At -c "select id, user_id, status, time, left(track,120) from tracking where id between 15 and 20 order by id" 2>&1 | head
+          '

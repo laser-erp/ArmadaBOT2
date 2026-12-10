@@ -1,0 +1,37 @@
+name: Таблица — дописать формулы в строки заказов бота (ок Евгения)
+
+# Евгений 19.11: «в таблице половина не заполнена». Один раз после выкладки gs/row_fill.py: для заказов из
+# deploy/ДОПИСАТЬ_СТРОКИ.txt ставит формулы M,S,T,U,W,X и дату погрузки AF (= дата из C), если AF пустая.
+# Пишет только в эти строки «Основной таблицы». Бот не перезапускается. САЙТ и VPN не трогать.
+on:  # 1.12: только вручную — ничего на сервере не запускается само от push
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          IDS=$(grep -oE '^[0-9 ,]+$' deploy/ДОПИСАТЬ_СТРОКИ.txt | tail -1 | tr -d ' ')
+          echo "заказы: $IDS"
+          [ -n "$IDS" ] || { echo "список заказов пуст — ничего не делаю"; exit 0; }
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 \
+            "cd /root/armada-bot && venv/bin/python - '$IDS'" </dev/null <<'PY'
+          import sys, time
+          from gs.gs import _book, find_id
+          from gs.row_fill import write_formulas, write_cells
+          ws = _book().sheet1
+          for i in [x for x in sys.argv[1].split(',') if x]:
+              row = find_id(i)
+              vals = ws.row_values(row)
+              car, date = vals[3], vals[2]
+              write_formulas(ws, row, car)
+              if len(vals) < 32 or not vals[31].strip():
+                  write_cells(ws, row, {'AF': date})
+              print(f'заказ {i}: строка {row}, {car}, {date} — формулы записаны')
+              time.sleep(3)
+          PY

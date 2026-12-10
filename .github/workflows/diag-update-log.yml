@@ -1,0 +1,20 @@
+name: ДИАГ — журнал обновления бота (только чтение)
+
+# 1.12: «Ошибка в новом коде» при «🔄 Обновить бота» — смотрим хвост update.log (там вывод py_compile). Ничего не меняем.
+on:
+  workflow_dispatch:
+concurrency: { group: bot-server, cancel-in-progress: false }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env: { SSHPASS: "${{ secrets.KZ_SSH_PASSWORD }}" }
+        run: |
+          set -uo pipefail
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o PubkeyAuthentication=no root@206.223.248.118 '
+            tail -n 40 /root/armada-bot/update.log
+            echo "---- версия python venv"; /root/armada-bot/venv/bin/python -V
+            echo "---- src"; git -C /root/armada-bot-src log -1 --format="%h %ci %s"
+          '
