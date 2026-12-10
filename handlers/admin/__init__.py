@@ -2,6 +2,7 @@ from aiogram import Dispatcher
 from handlers.admin.start import register_admin_start
 from handlers.admin.zayavka_recent import register_zayavka_recent
 from handlers.admin.supplier_bill import register_supplier_bill
+from handlers.admin.funds_view import register_funds_view  # 10.12: 💰 фонды Точки — /fonds, лист «Фонды»
 from handlers.admin.shift_cancel import register_shift_cancel
 from handlers.admin.doc_share import register_doc_share
 from handlers.admin.to_send_menu import register_to_send
@@ -84,6 +85,7 @@ def register_admin(dp: Dispatcher):
     register_doc_share(dp)  # 7.12: документы в мессенджеры — себе или заказчику (ссылка-приглашение)
     register_shift_cancel(dp)  # 7.12: смена открыта по ошибке — закрыть без пробега (водитель/админ)
     register_supplier_bill(dp)  # 7.12: счета поставщиков — платёжка на подпись в Точке, оплачено, срок; /tochka_token
+    register_funds_view(dp)  # 10.12: /fonds — остатки и движение по фондам Точки + лист «Фонды»
     register_zayavka_recent(dp)  # 3.12: 🗂 /zayavki — открыть заявку заново (пришла в MAX, подписать в Telegram)
     from handlers.admin.f103_btn import register_f103
     register_f103(dp)  # 8.12: Ф103 — по кнопке
