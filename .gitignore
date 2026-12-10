@@ -1,0 +1,14 @@
+# Секреты — никогда в git (хранятся только на сервере и в секретах GitHub)
+config.py
+.env
+token.json
+client_secrets.json
+credentials*.json
+# Окружение и мусор
+venv/
+__pycache__/
+*.pyc
+*.log
+*.bak
+*.bak_
+files/
