@@ -15,7 +15,7 @@ def remember(text, fields):
         old = bank_store.client(inn)
         merged = {**req, **{k: v for k, v in old.get('req', {}).items() if v}}
         changes = {'req': merged} if merged != old.get('req', {}) else {}
-        changes.update({k: extra[k] for k in ('post_address', 'email') if extra.get(k) and not old.get(k)})
+        changes.update(requisites.merge_contacts(old, extra))  # 10.12: склейку адреса заменяем чистым
         if changes:
             bank_store.save_client(inn, **changes)
         return changes
@@ -29,8 +29,9 @@ def from_zayavki(inn):
     почтового адреса в карточке нет — ищем его во всех сохранённых заявках этого заказчика; нашли — в карточку."""
     try:
         from utils import bank_store, requisites, zayavka_queue as zq
-        if not inn or bank_store.client(inn).get('post_address'):
-            return bank_store.client(inn).get('post_address', '') if inn else ''
+        cur = bank_store.client(inn).get('post_address', '') if inn else ''
+        if cur and not requisites.glued(cur):  # 10.12: склейку («… Фактический адрес: …») адресом не считаем
+            return cur
         for _, meta in reversed(zq._all()):
             if (meta.get('fields') or {}).get('inn') == inn:
                 addr = requisites.contacts(meta.get('text') or '').get('post_address')

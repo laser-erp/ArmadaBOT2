@@ -30,9 +30,10 @@ async def try_card(message, text, fields, sender=''):
     old_name = old.get('name')
     if old_name and len(inn) == 10 and re.match(r'(?i)ип\s', old_name):  # 9.12: у ООО записано «ИП <управляющий>» — исправить
         old_name = ''
+    # 10.12: сохранённый адрес не затираем, но склейку («… к. 1 Фактический адрес: …») — заменяем чистым
+    upd = requisites.merge_contacts(old, extra)
     bank_store.save_client(inn, name=old_name or name,  # 26.11: имя уже известного не меняем
-                           req={**old.get('req', {}), **req},
-                           **{k: v for k, v in extra.items() if v and not old.get(k)})
+                           req={**old.get('req', {}), **req}, **upd)
     if name:
         names = bank_store.load('names')
         names[name.lower()] = inn
