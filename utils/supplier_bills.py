@@ -19,8 +19,57 @@ def num(s):
         return 0.0
 
 
+def _sum(text):
+    """Сумма к оплате из счёта: «Всего к оплате: 7 258,88», иначе «Итого: …», иначе «на сумму …».
+    10.12: раньше сумма не извлекалась вовсе — платёжка просила данные, хотя сумма в счёте есть."""
+    t = ' '.join((text or '').split())
+    for pat in (r'(?i)всего\s+к\s+оплате\s*:?\s*([\d ]+[.,]\d{2})',
+                r'(?i)\bитого\s*(?:к\s+оплате)?\s*:?\s*([\d ]+[.,]\d{2})',
+                r'(?i)\bна\s+сумму\s*:?\s*([\d ]+[.,]\d{2})'):
+        m = re.search(pat, t)
+        if m:
+            return m.group(1).strip()
+    return ''
+
+
+ORG = (r'((?:ООО|ИП|АО|ПАО|ЗАО|ОАО)\s*[«"][^»"]{2,60}[»"]|'
+       r'(?:ООО|ИП|АО|ПАО|ЗАО|ОАО)\s+[А-ЯЁA-Z][^»,;:()\n]{2,59})')
+
+
+def _org(text):
+    """Название поставщика из блоков «Поставщик (Исполнитель)» / «Получатель».
+    10.12: в 1С-счёте выше стоит банк — бот брал его («АО "КАБ "») вместо поставщика."""
+    t = ' '.join((text or '').split())
+    m = re.search(r'(?i)(?:поставщик|получатель)\s*(?:\([^)]*\))?\s*:?\s*' + ORG, t)
+    if not m:
+        return ''
+    return ' '.join(m.group(1).split()).strip(' ,.:')[:120]
+
+
+def _nds(text):
+    """НДС из счёта: «В том числе НДС: 1 294,30» (в бланке 1С процента нет — прежний шаблон его требовал)."""
+    t = ' '.join((text or '').split())
+    m = re.search(r'(?i)в\s*том\s+числе\s+НДС\s*:?\s*([\d ]+[.,]\d{2})', t)
+    return m.group(1).strip() if m else ''
+
+
+def _bank(text):
+    """Название банка: в бланке 1С оно напечатано строкой ВЫШЕ «БИК» (колонтитул повёрнут),
+    а «Банк получателя» — подпись колонки, не название (10.12: бот писал «Банк получателя»)."""
+    lines = [l.strip() for l in (text or '').splitlines()]
+    for i, line in enumerate(lines):
+        if re.fullmatch(r'(?i)БИК', line):
+            for j in range(i - 1, max(-1, i - 4), -1):
+                cand = lines[j].strip(' ,.:')
+                if not cand or re.fullmatch(r'(?i)банк(?:\s+получателя)?', cand):
+                    continue
+                if re.search(r'(?i)банк|АО|ООО|ПАО|АКБ|КАБ|КБ', cand) and not re.search(r'(?i)ИНН|КПП|Сч\.|БИК', cand):
+                    return cand[:160]
+    return ''
+
+
 def parse(text):
-    """Из текста счёта: ИНН, название, реквизиты, номер и дата счёта, НДС."""
+    """Из текста счёта: ИНН, название, реквизиты, номер и дата счёта, НДС, сумма, банк."""
     inn, name = requisites.company(text)
     out = {'inn': inn, 'name': name, **requisites.parse(text, inn)} if inn else {}
     t = ' '.join((text or '').split())
@@ -34,6 +83,20 @@ def parse(text):
     m = re.search(r'(?i)(?:в\s*т\.?\s*ч\.?\s*)?НДС\s*\(?\s*(?:20|10|5|7)\s*%\)?\D{0,15}?(\d{1,3}(?:[  ]?\d{3})*[.,]\d{2})', t)
     if m:
         out['nds'] = m.group(1).replace(' ', ' ').replace('.', ',')
+    s = _sum(text)  # 10.12: сумма — из «Всего к оплате» (раньше не бралась)
+    if s:
+        out['sum'] = s
+    if not out.get('nds'):
+        n = _nds(text)  # 10.12: «В том числе НДС: …» без процента
+        if n:
+            out['nds'] = n
+    org = _org(text)  # 10.12: поставщик — из блока «Поставщик/Получатель», не банк
+    if org:
+        out['name'] = org
+    if not out.get('bankName') or re.fullmatch(r'(?i)банк(?:\s+получателя)?', out.get('bankName') or ''):
+        b = _bank(text)
+        if b:
+            out['bankName'] = b
     return {k: v for k, v in out.items() if v}
 
 
