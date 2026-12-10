@@ -79,8 +79,11 @@ def flows(start=None, end=None):
             if (t.get('status') or 'Booked') != 'Booked':
                 continue
             kind, src, party, amt = classify(acc, fund, t)
+            party_obj = (t.get('CreditorParty' if (t.get('creditDebitIndicator') or '').lower() == 'debit'
+                              else 'DebtorParty') or {})
             rows.append({'date': (t.get('documentProcessDate') or '')[:10], 'fund': fund,
                          'kind': kind, 'target': src, 'amount': amt, 'party': party,
+                         'inn': (party_obj.get('inn') or ''),
                          'purpose': (t.get('description') or '')[:150]})
     rows.sort(key=lambda r: (r['date'], r['fund']))
     return rows
