@@ -14,9 +14,8 @@ LAW = ('Основание: подписание с оговоркой — со�
 def _taken(page, extra=()):
     """Занятые места: текст и картинки страницы (кроме скана на весь лист) и наши подпись/печать."""
     import pymupdf as fitz
-    area = page.rect.width * page.rect.height
-    out = [fitz.Rect(b[:4]) for b in page.get_text('blocks')
-           if fitz.Rect(b[:4]).get_area() < area * 0.5]
+    out = [fitz.Rect(b[:4]) for b in page.get_text('blocks')]  # 11.12: любой текст — занято (раньше крупный блок
+    # (мелкий шрифт бланка) выпадал, и оговорка ложилась поверх него)
     return out + [fitz.Rect(*r) for r in extra]
 
 
@@ -33,7 +32,8 @@ def shift_left(page, sign, stamp, need=150, most=140):
     if mp:
         m = min(mp, key=lambda w: abs((w[0] + w[2]) / 2 - (sign[0] + sign[2]) / 2))
         r = (stamp[2] - stamp[0]) / 2
-        mx, my = (m[0] + m[2]) / 2, (m[1] + m[3]) / 2
+        # 11.12 (заявка Мирончука): центр — на «М.П.», но чуть правее, чтобы не закрыть слово «Перевозчик»
+        mx, my = (m[0] + m[2]) / 2 + 0.9 * (sign[3] - sign[1]) / 6, (m[1] + m[3]) / 2
         return sign, (mx - r, my - r, mx + r, my + r)
     area = page.rect.width * page.rect.height
     pics = []
@@ -94,10 +94,10 @@ def put_note(page, sign_box, extra=(), bottom=False):
     rect = None if bottom else _spot(page, sign_box, extra)  # bottom: 9.12 (Евгений) — оговорка всегда внизу листа
     if rect is None:
         pr = page.rect
-        rect = fitz.Rect(20, pr.height - 22, pr.width - 20, pr.height - 3)
+        rect = fitz.Rect(20, pr.height - 32, pr.width - 20, pr.height - 4)  # 11.12: две строки, не одна в 4,5 пт
         page.draw_rect(rect, color=None, fill=(1, 1, 1), overlay=True)
-    size = 6.5
-    while size >= 4.5:  # не влезло — мельче
+    size = 7.0
+    while size >= 5.0:  # не влезло — мельче
         spare = page.insert_htmlbox(rect, f'<p style="font-size:{size}px;color:#333">{NOTE}</p>')
         spare = spare[0] if isinstance(spare, tuple) else spare
         if spare >= 0:
