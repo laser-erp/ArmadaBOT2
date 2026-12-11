@@ -126,6 +126,7 @@ async def open_card(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     if not meta.get('track_id'):  # заказа ещё нет — можно выбрать водителя
         m.add(*[_btn(f'👤 {r.username}', f'zv_r_{r.user_id}') for r in await get_users(db)])
     m.row(_btn('✍️ Подписать заявку', 'zv_sign'), _btn('🧾 Счёт / акт', 'bk_z'))
+    m.row(_btn('📎 К заказу', 'zv_link'))  # 11.12: привязать заявку к заказу (печать пакетом)
     m.add(_btn('🔙 Назад', 'menu_close'))
     await query.message.answer(summary(meta), reply_markup=tag(m, zid))
 
