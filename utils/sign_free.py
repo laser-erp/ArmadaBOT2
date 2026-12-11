@@ -32,8 +32,12 @@ def _items(page):
     return words, pics
 
 
+MARK = re.compile(r'(?i)^(м\.?\s?п\.?|подпись)$')  # наши метки: их печать/подпись как раз накрывают
+
+
 def valid(page, sign, stamp):
-    """Подпись и печать — в пределах листа, не на картинках, и слов текста под ними не больше MAX_WORDS."""
+    """Подпись и печать — в пределах листа, не на картинках, и слов текста под ними не больше MAX_WORDS.
+    11.12 (заявка Мирончука): если встали на «М.П.»/«Подпись» — рядом мелкий текст бланка, его закрыть можно."""
     import pymupdf as fitz
     pr = page.rect
     words, pics = _items(page)
@@ -42,8 +46,10 @@ def valid(page, sign, stamp):
         return False
     if any(p.intersects(b) for p in pics for b in boxes):
         return False
-    hit = [t for w, t in words if any(w.intersects(b) for b in boxes) and not ALLOWED.match(t.strip())]
-    return len(hit) <= MAX_WORDS
+    under = [(w, t) for w, t in words if any(w.intersects(b) for b in boxes)]
+    hit = [t for w, t in under if not ALLOWED.match(t.strip())]
+    anchored = any(MARK.match(t.strip()) for _, t in under)  # 11.12: стоим на метке — текст бланка рядом не помеха
+    return len(hit) <= (8 if anchored else MAX_WORDS)
 
 
 def _anchor(page):
