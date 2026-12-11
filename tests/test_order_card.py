@@ -23,8 +23,8 @@ def cbs(m):
     return [b.callback_data for row in m.inline_keyboard for b in row]
 
 
-def st(cash=False, sent='', scans='', paid=''):
-    return {'cash': cash, 'sent': sent, 'scans': scans, 'paid': paid, 'cond': '', 'got': '', 'status': '', 'track': ''}
+def st(cash=False, sent='', scans='', paid='', got=''):
+    return {'cash': cash, 'sent': sent, 'scans': scans, 'paid': paid, 'got': got, 'cond': '', 'status': '', 'track': ''}
 
 
 # 1. закрыт, не рассчитан, документов нет — есть «Рассчитать» и «Счёт и акт»
@@ -70,5 +70,19 @@ assert 'tkq_24' not in k, k
 # трек отправлен и виден в календаре («Заказчику по e-mail») — тоже молчим
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1}, st(scans='11.12 трек 802… → a@b.ru'), None, True, '80204028171063', True))
 assert 'tkq_24' not in k, k
+
+# 8. после отправки видны следующие шаги: оригиналы, получение, оплата
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12'), None, True,
+                unhanded=True))
+assert 'plh_24' in k and 'bkp_k_K' in k and 'bk_check' in k, k
+# 9. всё получено и оплачено — этих кнопок уже нет
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12', paid='15.12'),
+                None, True))
+assert not any(x in k for x in ('plh_24', 'bkp_k_K', 'bk_check')), k
+# 10. шаги в тексте: оригиналы/оплата
+t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'), unhanded=True)
+assert '• оригиналы' in t and '• оплата' in t, t
+t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12', got='14.12', paid='15.12'))
+assert '✔ оригиналы' in t and '✔ получено' in t and '✔ оплачено 15.12' in t, t
 
 print('ok: карточка заказа показывает только несделанные шаги, сделанное — ✔ в тексте')
