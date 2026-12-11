@@ -35,8 +35,8 @@ def options(track_id):
         to = re.sub(r'.*<([^>]+)>.*', r'\1', to or '').strip().lower()
         if '@' not in to:  # 11.12: это не адрес (например, имя из заголовка) — пропускаем
             return
-        name = own if why in ('откуда пришла заявка', 'адрес из заявки', 'карточка заказчика') else ''
-        kw = {**kw, 'firm': firm_label(name or firm_of(to), to)}
+        # 11.12: все адреса в списке — этого заказчика (фильтр по домену выше), название берём из заявки/заказа
+        kw = {**kw, 'firm': firm_label(own or firm_of(to), to)}
         from utils.mail_kind import is_system
         if to and to not in seen and not company.is_ours(to) and not is_system(to):  # 7.12: служебные адреса не предлагаем
             seen.add(to)
@@ -44,7 +44,13 @@ def options(track_id):
     _, meta = zq.for_track(track_id)
     meta = meta or {}
     from utils.firm import firm_of, label as firm_label, clean as firm_clean  # 8.12: на кнопках — названия фирм; 11.12: разбор, сокращение, адрес если названия нет
-    own = re.sub(r'\s+', ' ', str((meta.get('fields') or {}).get('name') or '')).strip()[:40]
+    own = re.sub(r'\s+', ' ', str((meta.get('fields') or {}).get('name') or '')).strip()[:80]
+    if not own:  # 11.12 (Евгений: «пусть бот посмотрит названия в заказах»): в карточке пусто — берём из заказа
+        try:
+            from handlers.admin.orders_ahead import sheet_names
+            own = re.sub(r'\s+', ' ', str(sheet_names().get(str(track_id)) or '')).strip()[:80]
+        except Exception:
+            own = ''
     add(meta.get('mail_reply_to'), 'откуда пришла заявка', message_id=meta.get('mail_message_id', ''),
         box=meta.get('mail_box', ''), subject=meta.get('mail_subject', ''))
     add(meta.get('mail_to'), 'адрес из заявки')
