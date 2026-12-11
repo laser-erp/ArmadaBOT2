@@ -105,7 +105,7 @@ assert '✔ получены' in t and '✔ оригиналы сданы' in t 
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'), None, True))
 assert 'oed_24' in k and 'oet_24' in k, k
 t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'))
-assert '• ЭТрН' in t and '✔ отправлены на e-mail' in t, t
+assert '• ЭТрН не подписана' in t and '✔ отправлены на e-mail' in t, t
 # 12. отметили ЭДО и ЭТрН — кнопка «подписана», в шапке «не подписана»
 oc.mark(24, 'edo')
 oc.mark(24, 'etrn')
