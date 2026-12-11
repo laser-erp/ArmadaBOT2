@@ -19,8 +19,8 @@ def paper(tid):
         if not po.ready():
             return ''
         let = po.letter(f'armada-{tid}') or {}
-        if not let.get('id'):
-            return ''
+        if not (let.get('id') or let.get('track') or let.get('tids')):
+            return ''  # 11.12: письмо есть, даже если в записи нет id — смотрим по треку
         track = str(let.get('track') or '')
         if let.get('handed') or (track and (bank_store.load('post_status') or {}).get(track)):
             return 'handed'

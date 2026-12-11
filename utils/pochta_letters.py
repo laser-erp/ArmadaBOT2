@@ -30,8 +30,8 @@ def letter(order_num):
     except (OSError, ValueError):
         got = {}
     from utils.pochta_otpravka import ready, _call
-    if got.get('id') or not ready():
-        return got
+    if got.get('id') or got.get('track') or got.get('tids') or not ready():
+        return got  # 11.12: запись без id (трек уже есть) — не теряем её из-за поиска в Почте
     try:
         found = _call('GET', '/1.0/shipment/search', params={'query': str(order_num)}).json()
         x = found[0] if found else {}
