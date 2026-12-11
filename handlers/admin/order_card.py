@@ -53,13 +53,12 @@ def marks(track, doc, st, paper=''):
     else:
         out.append('✔ счёт' if doc.get('bill') else '• счёт')
         out.append('✔ акт' if doc.get('act') else '• акт')
-    out.append('✔ отправлены' if (st['sent'] or st['scans']) else '• отправить документы')
-    if st['sent'] or st['scans']:
-        out.append('✔ получены' if st['got'] else '• получены')
-    if paper == 'ready':  # 11.12: конверт оформлен, но на почту не сдан
-        out.append('• оригиналы подготовлены')
-    elif paper == 'handed':
-        out.append('✔ оригиналы сданы')
+    out.append('✔ отправлены на e-mail' if st['scans'] else '• отправить на e-mail')
+    if paper:  # 11.12: бумажные оригиналы — отдельный шаг (Почта России), не путать с e-mail
+        out.append('✔ оригиналы сданы' if paper == 'handed' else '• оригиналы подготовлены')
+        if st['sent'] or paper == 'handed':
+            out.append('✔ получены' if st['got'] else '• получены')
+
     if st['paid']:
         out.append('✔ оплачено ' + str(st['paid']))
     else:
@@ -99,11 +98,11 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper=''):
             if not doc.get('act'):
                 m.insert(_btn('📄 Акт', f'bk_a_{key}'))
     if (doc.get('bill') or doc.get('act')) and not (st['sent'] or st['scans']):
-        m.row(_btn('📤 Отправить заказчику', f'bkm_{key}'))  # письмо со счетом и актом
-    if (doc.get('bill') or doc.get('act')) and (st['sent'] or st['scans']) and not st['sent']:
-        m.row(_btn('📮 Документы отправлены', f'bkp_k_{key}'))  # 11.12: отметить дату отправки (столбец F)
-    elif st['sent'] and not st['got']:
-        m.row(_btn('📬 Документы получены', f'bkp_k_{key}'))  # 11.12: дата получения (столбец G) — от неё срок оплаты
+        m.row(_btn('📤 Отправить заказчику на e-mail', f'bkm_{key}'))  # письмо со счётом и актом
+    if paper and not st['sent']:
+        m.row(_btn('📮 Документы отправлены', f'bkp_k_{key}'))  # 11.12: дата отправки бумаг (столбец F)
+    elif paper and st['sent'] and not st['got']:
+        m.row(_btn('📬 Документы получены', f'bkp_k_{key}'))  # 11.12: дата получения (G) — от неё срок оплаты
     if zid and not signed:
         m.row(_btn('✍️ Подписать заявку', 'zv_sign'))
     if trk and not trk_sent:  # 11.12: трек есть, заказчику не отправлен — кнопка в карточке (вопрос из чата теряется)
