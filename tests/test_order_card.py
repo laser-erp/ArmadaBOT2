@@ -56,11 +56,12 @@ assert not any(x.startswith('zv_sign') for x in k), k
 
 # 6. строка шагов: ✔ по сделанному
 t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(sent='12.12', paid='15.12'))
-assert t.startswith('Шаги: ✔ рассчитан') and '✔ счёт' in t and '✔ отправлены' in t and '✔ оплачено 15.12' in t, t
-assert '• получены' in t, t                                        # отправлены, но получение ещё не отмечено
-t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12'))
+assert t.startswith('Шаги: ✔ рассчитан') and '✔ счёт' in t and '✔ оплачено 15.12' in t, t
+t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12'), paper='handed')
 assert '✔ получены' in t and '• получены' not in t, t
 assert t.count('получен') == 1, t   # 11.12: «получены» в шапке один раз, без дубля
+t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'))
+assert '✔ отправлены на e-mail' in t and 'оригиналы' not in t, t   # бумаг нет — шага оригиналов нет
 t = oc.marks(Track('unpay'), {}, st())
 assert '• рассчитать' in t and '• счёт' in t and '• акт' in t, t
 
@@ -78,9 +79,9 @@ assert 'tkq_24' not in k, k
 # 8а. письмо ушло (scans), но дата отправки в календаре не отмечена → «Документы отправлены»
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 счёт и акт → a@b.ru'),
                 None, True))
-assert 'bkp_k_K' in k and 'bkm_K' not in k, k
+assert 'bkp_k_K' not in k and 'bkm_K' not in k, k   # e-mail ушёл, бумаг нет — обеих кнопок нет
 # 8. после отправки видны следующие шаги: оригиналы, получение, оплата
-k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12'), None, True,
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'), None, True,
                 paper='ready'))
 assert 'plh_24' in k and 'bkp_k_K' in k and 'bk_check' in k, k
 # 9. всё получено и оплачено — этих кнопок уже нет
@@ -94,7 +95,7 @@ t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'), paper='handed')
 assert '✔ оригиналы сданы' in t and 'подготовлены' not in t, t
 t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'))  # бумаги не нужны — шага нет
 assert 'оригиналы' not in t, t
-t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12', got='14.12', paid='15.12'))
-assert '✔ получены' in t and '✔ оплачено 15.12' in t, t
+t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12', got='14.12', paid='15.12'), paper='handed')
+assert '✔ получены' in t and '✔ оригиналы сданы' in t and '✔ оплачено 15.12' in t, t
 
 print('ok: карточка заказа показывает только несделанные шаги, сделанное — ✔ в тексте')
