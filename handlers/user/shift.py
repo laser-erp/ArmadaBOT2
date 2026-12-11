@@ -12,37 +12,15 @@ from utils import trip_status
 
 
 async def waybill_for(message, uid, name):
-    """Путевой лист PDF при открытии смены: машина — последнего ЕТО (одна машина в работе — М277НО198)."""
-    try:
-        import io
-        import logging
-        from aiogram.types import InputFile
-        from utils import bank_store
-        from utils.waybill import make
-        car = (bank_store.load('last_car') or {}).get(str(uid)) or 'М277НО198'
-        no, pdf = make(car, name, uid=uid)
-        from aiogram.types import InlineKeyboardMarkup
-        from handlers.admin.shift_cancel import BTN  # 7.12: нажал «Открыть смену» случайно — отменить без пробега
-        await message.answer_document(InputFile(io.BytesIO(pdf), filename=f'Путевой лист {no}.pdf'),
-                                      caption=f'🧾 Путевой лист № {no} ({car}) — распечатать, с ним к медику и на выпуск.',
-                                      reply_markup=InlineKeyboardMarkup().add(BTN))
-    except Exception:
-        logging.exception('Путевой лист')
+    """Путевой лист PDF при открытии смены (11.12: вынесено в waybill_send — повтор и кнопка «прислать ещё раз»)."""
+    from handlers.user import waybill_send
+    await waybill_send.for_shift(message, uid, name)
 
 
 async def waybill_close(message, mileage):
-    try:
-        import io
-        from aiogram.types import InputFile
-        from utils.waybill import close
-        got = close(message.from_user.id, mileage)
-        if got:
-            no, pdf, text = got
-            await message.answer(text)
-            await message.answer_document(InputFile(io.BytesIO(pdf), filename=f'Путевой лист {no} — закрыт.pdf'))
-    except Exception:
-        import logging
-        logging.exception('Путевой лист: закрытие')
+    """Закрытие смены: текст «что вписать» + PDF (11.12: с повтором и кнопкой, если файл не дошёл)."""
+    from handlers.user import waybill_send
+    await waybill_send.close(message, mileage)
 
 
 async def open_shift(query: CallbackQuery, state: FSMContext, db: AsyncSession, bot: Bot):
@@ -204,3 +182,5 @@ def register_user_shift(dp: Dispatcher):
     dp.register_callback_query_handler(shift_fuel_yes, lambda call: call.data == "sfuel_yes", state="*")
     dp.register_message_handler(shift_price, state="wait_shift_price")  # 24.11: цена литра при закрытии смены
     dp.register_message_handler(shift_liters, state="wait_shift_liters")
+    from handlers.user.waybill_send import register_waybill  # 11.12: «📄 Прислать путевой лист» — повтор из архива
+    register_waybill(dp)
