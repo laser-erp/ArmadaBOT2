@@ -43,8 +43,6 @@ def marks(track, doc, st, unhanded=False):
         out.append('• оригиналы')
     elif st['sent'] or st['scans']:
         out.append('✔ оригиналы')
-    if st['got']:
-        out.append('✔ получено')
     if st['paid']:
         out.append('✔ оплачено ' + str(st['paid']))
     else:

@@ -60,6 +60,7 @@ assert t.startswith('Шаги: ✔ рассчитан') and '✔ счёт' in t 
 assert '• получены' in t, t                                        # отправлены, но получение ещё не отмечено
 t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12'))
 assert '✔ получены' in t and '• получены' not in t, t
+assert t.count('получен') == 1, t   # 11.12: «получены» в шапке один раз, без дубля
 t = oc.marks(Track('unpay'), {}, st())
 assert '• рассчитать' in t and '• счёт' in t and '• акт' in t, t
 
@@ -90,6 +91,6 @@ assert not any(x in k for x in ('plh_24', 'bkp_k_K', 'bk_check')), k
 t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'), unhanded=True)
 assert '• оригиналы' in t and '• оплата' in t, t
 t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12', got='14.12', paid='15.12'))
-assert '✔ оригиналы' in t and '✔ получено' in t and '✔ оплачено 15.12' in t, t
+assert '✔ оригиналы' in t and '✔ получены' in t and '✔ оплачено 15.12' in t, t
 
 print('ok: карточка заказа показывает только несделанные шаги, сделанное — ✔ в тексте')
