@@ -8,6 +8,7 @@ from handlers.admin.bill_list import register_bill_list  # 11.12: 🧾 /scheta �
 from handlers.admin.zayavka_link_cmd import register_zayavka_link  # 11.12: 📎 заявка → к заказу
 from handlers.admin.order_marks_ui import register_order_card_marks  # 11.12: ✅ ЭДО и ЭТрН в карточке заказа
 from handlers.admin.etrn_remind import register_etrn_remind  # 11.12: напоминание про неподписанную ЭТрН
+from handlers.admin.model_view import register_model_view  # 11.12: /model — финансовая модель (этап C)
 from handlers.admin.shift_cancel import register_shift_cancel
 from handlers.admin.doc_share import register_doc_share
 from handlers.admin.to_send_menu import register_to_send
@@ -96,6 +97,7 @@ def register_admin(dp: Dispatcher):
     register_zayavka_link(dp)  # 11.12: 📎 привязать заявку к заказу (печать пакетом берёт главную)
     register_order_card_marks(dp)  # 11.12: ✅ «счёт и акт по ЭДО», «ЭТрН оформлена/подписана»
     register_etrn_remind(dp)  # 11.12: «⏳ Ещё ждём» — отложить напоминание про ЭТрН
+    register_model_view(dp)  # 11.12: /model — рейсы, км, ставка → прибыль и безубыточность
     register_zayavka_recent(dp)  # 3.12: 🗂 /zayavki — открыть заявку заново (пришла в MAX, подписать в Telegram)
     from handlers.admin.f103_btn import register_f103
     register_f103(dp)  # 8.12: Ф103 — по кнопке
