@@ -22,7 +22,8 @@ def _line(rec):
     money = f'{rec["sum"]} ₽' if rec.get('sum') else 'сумма не известна'
     no = f'№ {rec["no"]}' if rec.get('no') else 'без номера'
     who = rec.get('who') or rec.get('name') or 'счёт'
-    return f'• {no} · {who}: {money}' + (f', до {rec["due"]}' if rec.get('due') else '')
+    item = f' — {rec["what"][:60]}' if rec.get('what') else ''
+    return f'• {no} · {who}: {money}{item}' + (f', до {rec["due"]}' if rec.get('due') else '')
 
 
 def keyboard(rows, limit=8):
