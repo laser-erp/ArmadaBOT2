@@ -31,15 +31,18 @@ def options(track_id):
     out, seen = [], set()
 
     def add(to, why, **kw):
+        to = firm_clean(to)  # 11.12: «=?utf-8?b?…?=» больше не попадает в кнопку
         to = re.sub(r'.*<([^>]+)>.*', r'\1', to or '').strip().lower()
-        kw = {**kw, 'firm': (own if why in ('откуда пришла заявка', 'адрес из заявки', 'карточка заказчика') else '') or firm_of(to)}
+        if '@' not in to:  # 11.12: это не адрес (например, имя из заголовка) — пропускаем
+            return
+        kw = {**kw, 'firm': short_firm(own if why in ('откуда пришла заявка', 'адрес из заявки', 'карточка заказчика') else '') or short_firm(firm_of(to))}
         from utils.mail_kind import is_system
         if to and to not in seen and not company.is_ours(to) and not is_system(to):  # 7.12: служебные адреса не предлагаем
             seen.add(to)
             out.append({'to': to, 'why': why, **kw})
     _, meta = zq.for_track(track_id)
     meta = meta or {}
-    from utils.firm import firm_of  # 8.12: на кнопках — названия фирм, не адреса
+    from utils.firm import firm_of, clean as firm_clean, short_firm  # 8.12: на кнопках — названия фирм; 11.12: разбор и сокращение
     own = re.sub(r'\s+', ' ', str((meta.get('fields') or {}).get('name') or '')).strip()[:40]
     add(meta.get('mail_reply_to'), 'откуда пришла заявка', message_id=meta.get('mail_message_id', ''),
         box=meta.get('mail_box', ''), subject=meta.get('mail_subject', ''))
