@@ -158,8 +158,11 @@ async def handle(admins, letter):
         from utils import supplier_bills
         from handlers.admin.supplier_bill import markup as bill_markup
         bid = await run(supplier_bills.new, letter, info, info.get('_text', ''))
-        markup = bill_markup(bid)
-        extra = supplier_bills.lines(supplier_bills.get(bid))  # номер, дата, назначение платежа
+        if bid:  # 11.12: повтор письма по тому же счёту — тот же id, без второго «счёта к оплате»
+            markup = bill_markup(bid)
+            extra = supplier_bills.lines(supplier_bills.get(bid))  # номер, дата, назначение платежа
+        else:  # письмо без суммы и номера счёта — уведомление («новые документы»), а не счёт
+            extra = '\nПохоже на уведомление, а не счёт — в оплату не поставил.'
     if info['kind'] == 'receipt':
         from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
         markup = InlineKeyboardMarkup().add(InlineKeyboardButton(text='💸 Внести в расходы', callback_data='expense_start'))
