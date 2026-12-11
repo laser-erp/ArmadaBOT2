@@ -11,7 +11,7 @@ DEFAULTS = {
     'rate': 10000,     # ставка за рейс, ₽
     'fuel': 18.0,      # расход, л на 100 км
     'price': 84.0,     # цена ДТ, ₽/л
-    'salary': 3000,    # ЗП водителя за рейс, ₽
+    'salary_pct': 30.0,  # ЗП водителя, % от стоимости рейса (Евгений 11.12: «% от стоимости рейса»)
     'tax': 8.0,        # налог (АУСН), % с выручки
     'fixed': {'Аренда помещения': 16239, 'Аренда машины': 5000},
 }
@@ -22,7 +22,7 @@ LABELS = {
     'rate': 'Ставка за рейс, ₽',
     'fuel': 'Расход, л/100 км',
     'price': 'Цена ДТ, ₽/л',
-    'salary': 'ЗП водителя за рейс, ₽',
+    'salary_pct': 'ЗП водителя, % от выручки',
     'tax': 'Налог, % с выручки',
 }
 
@@ -41,6 +41,7 @@ def params(src=None):
     p['fixed'] = dict(DEFAULTS['fixed'])
     for k, v in (src or {}).items():
         if k == 'fixed' and isinstance(v, dict):
+            p['fixed'] = {}  # 11.12: пришли постоянные с листа — умолчания не подмешиваем
             p['fixed'].update({a: _num(b) for a, b in v.items() if _num(b) is not None})
         elif k in DEFAULTS and k != 'fixed':
             num = _num(v)
@@ -59,7 +60,7 @@ def calc(p, k=1.0):
     revenue = trips * float(p['rate'])
     litres = trips * float(p['km']) * float(p['fuel']) / 100.0
     fuel = litres * float(p['price'])
-    salary = trips * float(p['salary'])
+    salary = revenue * float(p['salary_pct']) / 100.0
     fixed = sum(float(x) for x in p['fixed'].values())
     tax = revenue * float(p['tax']) / 100.0
     profit = revenue - fuel - salary - fixed - tax
@@ -84,7 +85,7 @@ def text(p, day=None):
     rows = ['📊 Финансовая модель на ' + day.strftime('%d.%m.%Y'),
             f'Рейсов в месяц: {money(p["trips"])} · км за рейс: {money(p["km"])} · '
             f'ставка: {money(p["rate"])} ₽ · расход: {money(p["fuel"], 1)} л/100 · ДТ: {money(p["price"], 2)} ₽/л']
-    rows.append(f'ЗП водителя за рейс: {money(p["salary"])} ₽ · налог: {money(p["tax"], 1)}% · '
+    rows.append(f'ЗП водителя: {money(p["salary_pct"], 1)}% от выручки · налог: {money(p["tax"], 1)}% · '
                 f'постоянные: {money(sum(p["fixed"].values()))} ₽/мес')
     rows.append('')
     head = f'{"сценарий":10} {"рейсов":>7} {"выручка":>11} {"топливо":>10} {"ЗП":>9} {"налог":>8} {"прибыль":>10}'

@@ -14,6 +14,9 @@ def _book():
     return _book()
 
 
+ARENDA = {'Аренда офиса': 16239, 'Аренда машины': 5000}  # 11.12: из договоров, в листе «Постоянные» их нет
+
+
 def compute():
     """→ (текст отчёта, параметры). Читаем лист, если его нет — создаём с умолчаниями."""
     from gs import model_sheet
@@ -22,6 +25,10 @@ def compute():
     try:
         w = model_sheet._ws(book)
         p = model.params(model_sheet.read_params(w))
+        from gs.fixed_costs import monthly  # 11.12: постоянные — из листа «Постоянные расходы»
+        items, total = monthly('277', extra=ARENDA)
+        if items:
+            p['fixed'] = items
     except Exception:
         logging.exception('Модель: лист не прочитали — считаю по умолчаниям')
         p = model.params()
