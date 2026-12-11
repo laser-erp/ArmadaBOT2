@@ -63,12 +63,8 @@ def marks(track, doc, st, paper=''):
         out.append('✔ счёт и акт — ЭДО')
     else:
         out.append('✔ отправлены на e-mail' if st['scans'] else '• отправить на e-mail')
-    if mark_of(track.id, 'etrn_ok'):
-        out.append('✔ ЭТрН подписана')
-    elif mark_of(track.id, 'etrn'):
-        out.append('• ЭТрН не подписана')
-    else:
-        out.append('• ЭТрН')
+    # 11.12: пока подпись не поставлена — статус так и пишется: «не подписана»
+    out.append('✔ ЭТрН подписана' if mark_of(track.id, 'etrn_ok') else '• ЭТрН не подписана')
     if paper:  # 11.12: бумажные оригиналы — отдельный шаг (Почта России), не путать с e-mail
         out.append('✔ оригиналы сданы' if paper == 'handed' else '• оригиналы подготовлены')
         if st['sent'] or paper == 'handed':
