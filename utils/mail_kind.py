@@ -159,8 +159,11 @@ async def handle(admins, letter):
         from handlers.admin.supplier_bill import markup as bill_markup
         bid = await run(supplier_bills.new, letter, info, info.get('_text', ''))
         if bid:  # 11.12: повтор письма по тому же счёту — тот же id, без второго «счёта к оплате»
+            rec = supplier_bills.get(bid)
+            if rec.get('name'):  # 11.12: в шапке — поставщик из счёта, а не наша пометка («Аренда офиса»)
+                info['who'] = rec['name']
             markup = bill_markup(bid)
-            extra = supplier_bills.lines(supplier_bills.get(bid))  # номер, дата, назначение платежа
+            extra = supplier_bills.lines(rec)  # номер, дата, назначение платежа (с предметом из счёта)
         else:  # письмо без суммы и номера счёта — уведомление («новые документы»), а не счёт
             extra = '\nПохоже на уведомление, а не счёт — в оплату не поставил.'
     if info['kind'] == 'receipt':

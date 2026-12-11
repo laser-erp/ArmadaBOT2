@@ -6,7 +6,7 @@ import datetime
 import re
 from email.utils import parseaddr
 
-from utils import bank_store, company, requisites, supplier_bill_dup as bill_dup
+from utils import bank_store, company, requisites, supplier_bill_dup as bill_dup, supplier_bill_purpose as bp
 
 KEY = 'supplier_bills'
 REQ = ('inn', 'name', 'kpp', 'accountId', 'bankCorrAccount')
@@ -90,6 +90,9 @@ def parse(text):
         n = _nds(text)  # 10.12: «В том числе НДС: …» без процента
         if n:
             out['nds'] = n
+    w = bp.what(text)  # 11.12: за что счёт — из «Назначение платежа» или таблицы услуг
+    if w:
+        out['what'] = w
     org = _org(text)  # 10.12: поставщик — из блока «Поставщик/Получатель», не банк
     if org:
         out['name'] = org
@@ -152,8 +155,8 @@ def missing(rec):
 
 
 def purpose(rec):
-    base = f'Оплата по счёту № {rec["no"]} от {rec["date"]}' if rec.get('no') else f'Оплата: {rec.get("subject") or rec.get("who")}'
-    return base + (f'. В т.ч. НДС {rec["nds"]} руб.' if rec.get('nds') else '. Без НДС')
+    """Назначение для банка (11.12: с номером, датой и предметом из самого счёта)."""
+    return bp.purpose(rec)
 
 
 def lines(rec):
