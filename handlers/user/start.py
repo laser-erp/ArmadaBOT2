@@ -64,7 +64,20 @@ async def departed(query: CallbackQuery, state: FSMContext, db: AsyncSession):
 
 
 async def loading(query: CallbackQuery, state: FSMContext, db: AsyncSession):
-    """«На загрузке» → статус админам → сразу новый заказ: одометр на погрузке, маршрут (Евгений 18.11)."""
+    """«На загрузке» → статус админам → сразу новый заказ: одометр на погрузке, маршрут (Евгений 18.11).
+    11.12: если заказ уже идёт или бот уже ждёт одометр — заново не начинаем (водитель жал кнопку из старого
+    сообщения и застревал: казалось, что кнопка не работает)."""
+    from utils.db_query import get_all_tracks_by_user_id
+    active = [t for t in await get_all_tracks_by_user_id(db, query.from_user.id) if t.status == 'active']
+    if active:  # 11.12: второй заказ не создаём — сразу показываем, что делать дальше
+        markup = await choose_menu(query.from_user.id, db)
+        await query.message.answer(f'Заказ №{active[0].id} уже создан — нажмите «📦 Загрузился», '
+                                   'а после выгрузки — «Закрыть заказ».', reply_markup=markup)
+        return
+    data = await state.get_data()
+    if await state.get_state() == 'wait_mileage_order' and data.get('car_number'):
+        await query.message.answer(f'Жду цифру одометра на погрузке, например 285096. Машина {data["car_number"]}.')
+        return
     from handlers.user.new_order import create_order
     rider = await get_rider_by_user_id(db, query.from_user.id)
     name = rider.username if rider else "Водитель"
