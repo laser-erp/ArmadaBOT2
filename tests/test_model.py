@@ -1,0 +1,70 @@
+"""11.12 (этап C): финансовая модель — прибыль, безубыточность, сценарии, разбор параметров с листа.
+Запуск: python tests/test_model.py"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from utils import model  # noqa: E402
+
+p = model.params()
+assert p['fixed'] == {'Аренда помещения': 16239, 'Аренда машины': 5000}, p['fixed']
+
+# 1. обычный сценарий: 30 рейсов × 10 000; топливо 30×120×18/100×84 = 54 432; ЗП 90 000; постоянные 21 239
+r = model.calc(p)
+assert abs(r['revenue'] - 300000) < 1, r
+assert abs(r['fuel'] - 54432) < 1, r
+assert abs(r['salary'] - 90000) < 1, r
+assert abs(r['fixed'] - 21239) < 1, r
+assert abs(r['tax'] - 24000) < 1, r
+assert abs(r['profit'] - (300000 - 54432 - 90000 - 21239 - 24000)) < 1, r
+
+# 2. безубыточность считается и сходится: при таком числе рейсов прибыль ≈ 0
+need = r['breakeven']
+p2 = model.params({'trips': need})
+assert abs(model.calc(p2)['profit']) < 1, model.calc(p2)['profit']
+
+# 3. сценарии: плохой меньше обычного, хороший больше
+sc = dict(model.scenarios(p))
+assert sc['плохой']['profit'] < sc['обычный']['profit'] < sc['хороший']['profit'], sc
+
+# 4. параметры с листа (строки с пробелами и запятыми) разбираются
+p3 = model.params({'trips': ' 42 ', 'rate': '10 500', 'fuel': '18,5', 'fixed': {'Аренда машины': '5 000'}})
+assert p3['trips'] == 42 and p3['rate'] == 10500 and p3['fuel'] == 18.5, p3
+assert p3['fixed']['Аренда машины'] == 5000 and p3['fixed']['Аренда помещения'] == 16239, p3['fixed']
+
+# 5. отчёт содержит сценарии и безубыточность
+t = model.text(p)
+assert 'Финансовая модель' in t and 'плохой' in t and 'Безубыточность' in t, t
+
+# 6. при убыточном рейсе безубыточности нет и это сказано
+p4 = model.params({'rate': 3000, 'salary': 3000})
+assert model.calc(p4)['breakeven'] is None
+assert 'Безубыточности нет' in model.text(p4)
+
+# 7. параметры с листа «Модель» читаются по подписям (блок ПАРАМЕТРЫ / ПОСТОЯННЫЕ)
+
+
+class WS:
+    def get_all_values(self):
+        return [
+            ['ПАРАМЕТРЫ', '', ''],
+            ['Показатель', 'Значение', ''],
+            ['Рейсов в месяц', '40', ''],
+            ['Км за рейс', '150', ''],
+            ['Ставка за рейс, ₽', '10 500', ''],
+            ['', '', ''],
+            ['ПОСТОЯННЫЕ (₽/мес)', '', ''],
+            ['Аренда помещения', '16 239', ''],
+            ['Аренда машины', '5 000', ''],
+            ['', '', ''],
+            ['РЕЗУЛЬТАТЫ', '', ''],
+        ]
+
+
+from gs import model_sheet  # noqa: E402
+got = model_sheet.read_params(WS())
+assert got['trips'] == 40 and got['km'] == 150 and got['rate'] == 10500, got
+assert got['fixed'] == {'Аренда помещения': 16239, 'Аренда машины': 5000}, got['fixed']
+p5 = model.params(got)
+assert p5['rate'] == 10500
+
+print('ok: модель считает прибыль, безубыточность и сценарии')
