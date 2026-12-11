@@ -1,28 +1,53 @@
-"""8.12: фото ТрН, приложенные водителем (files/<заказ>/), идут в письмо со счётом сами. Запуск: python tests/test_driver_files.py"""
-import ast
+"""11.12: документы водителя — фото фотографией, файлы файлом; формат чиним (MAX присылает WEBP под .jpg).
+Запуск: python tests/test_driver_files.py"""
+import asyncio
 import os
 import sys
 import tempfile
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-src = open(os.path.join(ROOT, 'handlers/admin/bank_sel.py'), encoding='utf-8').read()
-fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == 'driver_files')
-ns = {'os': os}
-exec(compile(ast.Module([fn], []), 'bm', 'exec'), ns)
-os.chdir(tempfile.mkdtemp())
-os.makedirs('files/21')
-os.makedirs('files/bank')
-for name in ('2.jpg', '1.pdf'):
-    open(f'files/21/{name}', 'wb').write(b'x')
-f = ns['driver_files']
-assert f({'track_id': 21}) == ['files/21/1.pdf', 'files/21/2.jpg'], f({'track_id': 21})
-assert f({'track_id': '21'}) and f({'track_id': 99}) == [] and f({}) == [] and f({'track_id': 'bank'}) == []
-# выбор файлов (☑️): по умолчанию всё; сняли — не отправляем
-fn2 = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in ('items', 'chosen')]
-exec(compile(ast.Module(fn2, []), 'bs', 'exec'), ns)
-its = ns['items']({'bill': 'b', 'act': 'a', 'bill_no': '85'}, ['files/21/1.pdf'], ['m/1.jpg'])
-ids = [i for i, _ in its]
-assert ids == ['bill', 'act', 'files/21/1.pdf', 'm/1.jpg'] and its[0][1] == 'Счёт №85'
-assert ns['chosen']({}, 'k', ids) == ids  # нет выбора — всё
-assert ns['chosen']({'bkm_sel': {'k': ['bill', 'm/1.jpg']}}, 'k', ids) == ['bill', 'm/1.jpg']
-assert ns['chosen']({'bkm_sel': {'k': []}}, 'k', ids) == [] and ns['chosen']({'bkm_sel': {'other': []}}, 'k', ids) == ids
-print('OK')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from PIL import Image  # noqa: E402
+from utils import driver_files  # noqa: E402
+
+tmp = tempfile.mkdtemp()
+
+# 1. WEBP внутри .jpg (как приходит из MAX) → настоящий JPEG на том же пути
+webp_path = os.path.join(tmp, 'max123.jpg')
+Image.new('RGB', (1440, 1920), (200, 30, 30)).save(webp_path, 'WEBP')
+assert Image.open(webp_path).format == 'WEBP'
+assert driver_files.to_jpeg(webp_path) is True
+assert Image.open(webp_path).format == 'JPEG', Image.open(webp_path).format
+assert os.path.getsize(webp_path) > 1000
+
+# 2. photo_bytes отдаёт настоящий JPEG и имя .jpg
+raw, name = driver_files.photo_bytes(webp_path)
+assert raw and name == 'max123.jpg', (len(raw or b''), name)
+assert raw[:2] == b'\xff\xd8', raw[:2]  # маркер JPEG
+
+# 3. не картинка — не трогаем: файл уйдёт как файл
+pdf_path = os.path.join(tmp, 'ttn.pdf')
+open(pdf_path, 'wb').write(b'%PDF-1.4 test')
+assert driver_files.to_jpeg(pdf_path) is False
+assert open(pdf_path, 'rb').read() == b'%PDF-1.4 test'
+assert driver_files.photo_bytes(pdf_path) == (None, None)
+
+
+class Bot:
+    def __init__(self):
+        self.calls = []
+
+    async def send_photo(self, chat_id, photo, caption=''):
+        self.calls.append(('photo', chat_id, caption, photo.filename))
+
+    async def send_document(self, chat_id, document, caption=''):
+        self.calls.append(('file', chat_id, caption, document.filename))
+
+
+# 4. в чат: фото — фотографией, pdf — файлом
+bot = Bot()
+asyncio.run(driver_files.send_to_chat(bot, 1, webp_path, 'Заказ №24: маршрут'))
+asyncio.run(driver_files.send_to_chat(bot, 1, pdf_path, 'Заказ №24: маршрут'))
+assert [c[0] for c in bot.calls] == ['photo', 'file'], bot.calls
+assert bot.calls[0][3].endswith('.jpg') and bot.calls[1][3] == 'ttn.pdf', bot.calls
+assert bot.calls[0][2] == 'Заказ №24: маршрут'
+
+print('ok: фото уходит фотографией, pdf — файлом, формат чинится')

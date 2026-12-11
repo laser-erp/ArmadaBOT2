@@ -144,11 +144,12 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
     except Exception:
         logging.exception('Таблица: не записали ссылку на документы %s', track_id)
     # Документы — админам в Telegram (на случай, если Диск не работает)
+    from utils import driver_files  # 11.12: фото — фотографией, файлы — файлом с именем
     for admin in config.admin:
         for filename in names:
             try:
-                with open(f'{folder}/{filename}', 'rb') as f:
-                    await bot.send_document(admin, f, caption=f'Заказ №{track_id}: {track.track}')
+                await driver_files.send_to_chat(bot, admin, f'{folder}/{filename}',
+                                                f'Заказ №{track_id}: {track.track}')
             except Exception:
                 logging.exception('Не отправили документ %s админу', filename)
     await query.message.answer(f'\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e! \u041d\u0430 \u0437\u0430\u043a\u0430\u0437\u0435 \u2116{track.id} \u043c\u044b \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b\u0438', reply_markup=markup)

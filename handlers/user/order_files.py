@@ -28,7 +28,11 @@ async def save_attachment(message: Message, track_id):
     folder = f'files/{track_id}'
     os.makedirs(folder, exist_ok=True)
     obj, name = safe_name(message)
-    await obj.download(destination_file=f'{folder}/{name}')
+    path = f'{folder}/{name}'
+    await obj.download(destination_file=path)
+    if message.content_type == 'photo':  # 11.12: MAX присылает WEBP — пересохраняем настоящим JPEG
+        from utils import driver_files
+        driver_files.to_jpeg(path)
     return name
 
 
