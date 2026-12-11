@@ -36,7 +36,7 @@ def options(track_id):
         if '@' not in to:  # 11.12: это не адрес (например, имя из заголовка) — пропускаем
             return
         # 11.12: все адреса в списке — этого заказчика (фильтр по домену выше), название берём из заявки/заказа
-        kw = {**kw, 'firm': firm_label(own or firm_of(to), to)}
+        kw = {**kw, 'firm': firm_label(own or clients_fill.name_for(to) or firm_of(to), to)}
         from utils.mail_kind import is_system
         if to and to not in seen and not company.is_ours(to) and not is_system(to):  # 7.12: служебные адреса не предлагаем
             seen.add(to)
@@ -55,6 +55,12 @@ def options(track_id):
         box=meta.get('mail_box', ''), subject=meta.get('mail_subject', ''))
     add(meta.get('mail_to'), 'адрес из заявки')
     inn = meta.get('fields', {}).get('inn')
+    from utils import clients_fill  # 11.12: дозаполнить карточку тем, что бот уже знает
+    try:
+        mail = re.sub(r'.*<([^>]+)>.*', r'\1', str(meta.get('mail_reply_to') or '')).strip()
+        clients_fill.fill(inn, name=own or clients_fill.name_for(mail), email=mail)
+    except Exception:
+        logging.exception('Карточка заказчика: не дозаполнили')
     if inn:
         add(bank_store.client(inn).get('email'), 'карточка заказчика')
     # 11.12 (Евгений: «а что бот не знает, чей это трек?»): только адреса ЭТОГО заказчика —
