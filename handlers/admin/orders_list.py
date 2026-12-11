@@ -109,47 +109,7 @@ async def show_list(message, db, edit=False, flt=None, page=0, todo=False):
     await edit_or_answer(message, title, m, edit)
 
 
-def _route(track):
-    """2.12: полный маршрут из заявки (загрузка → выгрузка), иначе как записан в заказе."""
-    try:
-        from utils import order_info
-        return order_info.route(order_info.fields_for(track.id)) or track.track or '—'
-    except Exception:
-        return track.track or '—'
-
-
-def card_text(track, who):
-    from utils import bank_docs, bank_store
-    from utils import pochta_otpravka as po, trip_state
-    doc = bank_store.load('docs').get(bank_docs.key_for(track_id=track.id), {})
-    let = po.letter(f'armada-{track.id}') if po.ready() else {}
-    rows = [f'📦 Заказ №{track.id} · {track.time or ""} · {STATUS.get(track.status, track.status or "")}',
-            f'Заказчик: {who or "—"}', f'Маршрут: {_route(track)}']
-    try:  # 7.12: логист из подписи письма с заявкой
-        from utils import zayavka_queue as zq
-        c = (zq.for_track(track.id)[1] or {}).get('mail_contact')
-        if c:
-            rows.append(f'Логист: {c}')
-    except Exception:
-        pass
-    return '\n'.join(rows + trip_state.lines(trip_state.state(track.id), doc, let))  # 2.12: наличные, трек с чека
-
-
-async def show_card(message, db, tid, edit=False):
-    from utils import bank_docs
-    from utils.db_query import get_all_tracks_by_id
-    track = await get_all_tracks_by_id(db, int(tid))
-    if not track:
-        await message.answer(f'Заказ №{tid} не нашёл.')
-        return
-    who = await run(_who, track)
-    key = await run(bank_docs.key_for, None, track.id)
-    m = InlineKeyboardMarkup(row_width=2)
-    m.row(_btn('📤 Документы заказчику', f'odoc_{tid}'), _btn('🧾 Счёт / акт', f'bkz_{key}'))
-    m.row(_btn('📮 Письмо с оригиналами', f'pl_{tid}'), _btn('🖨 Печать', f'prn_{tid}'))
-    from handlers.admin.orders_ahead import BACK, edit_or_answer
-    m.add(_btn(BACK, 'orders_back'))
-    await edit_or_answer(message, await run(card_text, track, who), m, edit)
+from handlers.admin.order_card import show_card  # 11.12: карточка заказа — все шаги в одном месте
 
 
 async def list_btn(query: CallbackQuery, db, state):

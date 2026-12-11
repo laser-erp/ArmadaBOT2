@@ -158,10 +158,9 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
     markup_inline.add(
         InlineKeyboardButton(text=f'💰 Рассчитать заказ №{track.id}',
                              callback_data=f"conorder_{track.id}"))
-    keyboard = json.dumps({'inline_keyboard': [[{"text": f"💰 Рассчитать заказ №{track.id}", "callback_data": f"conorder_{track.id}"}]]
-                          + ([[{"text": "📤 Документы заказчику", "callback_data": f"odoc_{track.id}"}]] if names else [])  # 1.12
-                          + ([[{"text": "✉️ Запросить почтовый адрес", "callback_data": f"pa_{inn}_{track.id}"}]]
-                             if (inn := __import__('handlers.admin.post_addr').admin.post_addr.for_order(track.id)) else [])})
+    # 11.12: одна кнопка — карточка заказа со всеми шагами (расчёт, счёт/акт, отправка, печать, заявка)
+    keyboard = json.dumps({'inline_keyboard': [[{'text': f'📦 Заказ №{track.id} — все действия',
+                                                 'callback_data': f'oc_{track.id}'}]]})
     for admin in config.admin:
         send_message(admin,
                      f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u043d\u0430 \u043f\u0435\u0440\u0435\u0432\u043e\u0437\u043a\u0443 {track.track} \u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c {rider.username} \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b. \u041f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u0437\u0430\u043a\u0430\u0437 \u0438 \u043f\u0440\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0446\u0435\u043d\u044b',
