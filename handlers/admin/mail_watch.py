@@ -60,6 +60,7 @@ async def _zayavka(bot, letter, name, path, text, how, fields, mark=''):
     m = InlineKeyboardMarkup(row_width=2)
     m.add(*[_btn(f'👤 {r.username}', f'zv_r_{r.user_id}') for r in riders])
     m.row(_btn('✍️ Подписать заявку', 'zv_sign'), _btn('🧾 Счёт / акт', 'bk_z'))  # 30.11
+    m.row(_btn('📎 К заказу', 'zv_link'))  # 11.12: привязать заявку к заказу
     m.add(_btn('🚫 Отмена', 'zv_cancel'))
     __import__('handlers.admin.post_addr').admin.post_addr.add(m, fields.get('inn'), store.load(zid).get('track_id') or '')
     from middlewares.zv_tag import tag  # 1.12: кнопки помнят свою заявку

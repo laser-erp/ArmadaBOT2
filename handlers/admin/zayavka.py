@@ -133,6 +133,7 @@ async def ask_rider(message: Message, meta, db, zid=None):
     markup.add(*[_btn(f'👤 {r.username}', f'zv_r_{r.user_id}') for r in riders])
     markup.row(_btn('✏️ Заказчик', 'zv_e_customer'))  # 9.12: заказчика/ИНН — вписать (в тексте карточки на это ссылка)
     markup.row(_btn('✍️ Подписать заявку', 'zv_sign'), _btn('🚫 Отмена', 'zv_cancel'))  # 30.11
+    markup.row(_btn('📎 К заказу', 'zv_link'))  # 11.12: заявка на 10 000 вместо прежней
     __import__('handlers.admin.post_addr').admin.post_addr.add(markup, meta.get('fields', {}).get('inn'))  # 1.12: ✉️ адрес
     __import__('handlers.admin.req_ask').admin.req_ask.add(markup, zid, meta.get('fields', {}).get('inn'), meta.get('fields', {}).get('customer'))  # 9.12: ✉️ реквизиты
     from middlewares.zv_tag import tag  # 1.12: старая карточка работает и после ЕТО/новых заявок
