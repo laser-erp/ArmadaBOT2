@@ -6,7 +6,7 @@ import datetime
 import re
 from email.utils import parseaddr
 
-from utils import bank_store, company, requisites
+from utils import bank_store, company, requisites, supplier_bill_dup as bill_dup
 
 KEY = 'supplier_bills'
 REQ = ('inn', 'name', 'kpp', 'accountId', 'bankCorrAccount')
@@ -101,14 +101,24 @@ def parse(text):
 
 
 def new(letter, info, text):
-    """Счёт из письма → id; реквизиты — из текста, недостающие — из запомненных по отправителю."""
+    """Счёт из письма → id; реквизиты — из текста, недостающие — из запомненных по отправителю.
+    11.12: повторное письмо по тому же счёту дополняет старую запись (раньше плодило пустой дубль),
+    уведомление без суммы и номера счётом не считается (→ None)."""
     sender = parseaddr(letter.get('from') or '')[1].lower()
     rec = {'who': info.get('who', ''), 'sum': info.get('sum', ''), 'due': info.get('due', ''), 'status': 'open',
            'subject': letter.get('subject', ''), 'sender': sender, 'got': datetime.date.today().isoformat()}
     known = (bank_store.load('suppliers') or {}).get(sender, {})
     rec.update({k: v for k, v in known.items() if k in REQ})
     rec.update(parse(text))
+    if not (rec.get('sum') or rec.get('no')):
+        return None
     data = bank_store.load(KEY)
+    dup = bill_dup.find(data, rec)
+    if dup:  # тот же счёт уже есть — дополняем, второй не заводим
+        bill_dup.merge(data[dup], rec)
+        bank_store.save(KEY, data)
+        remember(dup)
+        return dup
     bid = str(max([int(k) for k in data] + [0]) + 1)
     data[bid] = rec
     bank_store.save(KEY, data)
