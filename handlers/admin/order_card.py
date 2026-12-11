@@ -85,6 +85,13 @@ def card_text(track, who):
     st = trip_state.state(track.id)
     rows = [f'📦 Заказ №{track.id} · {track.time or ""} · {STATUS.get(track.status, track.status or "")}',
             f'Заказчик: {who or "—"}', f'Маршрут: {_route(track)}', marks(track, doc, st, paper(track.id))]
+    try:  # 11.12: как этот заказчик привык получать документы
+        from utils import channels
+        ch = channels.get(client_key(track.id))
+        if ch:
+            rows.append(f'Канал документов: {channels.word(ch)}')
+    except Exception:
+        pass
     try:  # 7.12: логист из подписи письма с заявкой
         from utils import zayavka_queue as zq
         c = (zq.for_track(track.id)[1] or {}).get('mail_contact')
@@ -95,7 +102,17 @@ def card_text(track, who):
     return '\n'.join(rows + trip_state.lines(st, doc, let))  # 2.12: наличные, трек с чека
 
 
-def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper=''):
+def client_key(tid):
+    """Чем запоминать канал: ИНН заказчика из заявки, иначе номер заказа."""
+    try:
+        from utils import zayavka_queue as zq
+        f = (zq.for_track(tid)[1] or {}).get('fields') or {}
+        return str(f.get('inn') or '') or f'#{tid}'
+    except Exception:
+        return f'#{tid}'
+
+
+def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper='', channel=''):
     """Кнопки — только на несделанные шаги (11.12: «убирать уже сделанные»)."""
     m = InlineKeyboardMarkup(row_width=2)
     if track.status == 'unpay':
@@ -111,7 +128,8 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper=''):
     if (doc.get('bill') or doc.get('act')) and not (st['sent'] or st['scans']):
         m.row(_btn('📤 Отправить заказчику на e-mail', f'bkm_{key}'))  # письмо со счётом и актом
     if (doc.get('bill') or doc.get('act')) and not mark_of(track.id, 'edo'):
-        m.row(_btn('✅ Счёт и акт по ЭДО', f'oed_{track.id}'))  # 11.12: ЭДО = оригиналы, бумага не нужна
+        m.row(_btn(('✅ Счёт и акт по ЭДО' if channel == 'edo' else '✅ Счёт и акт — отправить по ЭДО'),
+                   f'oed_{track.id}'))  # 11.12: ЭДО = оригиналы; привычный канал — первым
     if not mark_of(track.id, 'etrn_ok'):
         # 11.12: ЭТрН оформляет грузоотправитель перед рейсом — нам важно только «подписана или нет»
         m.row(_btn('✅ ЭТрН подписана', f'oeo_{track.id}'))
@@ -154,6 +172,12 @@ async def show_card(message, db, tid, edit=False):
     zid, meta = zq.for_track(track.id)
     signed = bool(meta.get('signed')) if zid else True
     paper_state = await run(paper, track.id)
+    channel = ''  # 11.12: привычный канал отправки документов у этого заказчика
+    try:
+        from utils import channels
+        channel = channels.get(client_key(track.id))
+    except Exception:
+        pass
     trk, trk_sent = '', True
     try:  # 11.12: трек письма — из «Почты» или календаря; отправлен ли — из track_offer и столбца «Заказчику по e-mail»
         from handlers.admin.track_send import _track
@@ -164,4 +188,4 @@ async def show_card(message, db, tid, edit=False):
         pass
     from handlers.admin.orders_ahead import edit_or_answer
     await edit_or_answer(message, await run(card_text, track, name),
-                         keys(track, key, doc, st, zid, signed, trk, trk_sent, paper_state), edit)
+                         keys(track, key, doc, st, zid, signed, trk, trk_sent, paper_state, channel), edit)
