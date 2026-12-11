@@ -7,12 +7,13 @@ from utils import model  # noqa: E402
 
 p = model.params()
 assert p['fixed'] == {'Аренда помещения': 16239, 'Аренда машины': 5000}, p['fixed']
+assert p['salary_pct'] == 30.0, p['salary_pct']
 
 # 1. обычный сценарий: 30 рейсов × 10 000; топливо 30×120×18/100×84 = 54 432; ЗП 90 000; постоянные 21 239
 r = model.calc(p)
 assert abs(r['revenue'] - 300000) < 1, r
 assert abs(r['fuel'] - 54432) < 1, r
-assert abs(r['salary'] - 90000) < 1, r
+assert abs(r['salary'] - 90000) < 1, r   # 30% от 300 000
 assert abs(r['fixed'] - 21239) < 1, r
 assert abs(r['tax'] - 24000) < 1, r
 assert abs(r['profit'] - (300000 - 54432 - 90000 - 21239 - 24000)) < 1, r
@@ -29,14 +30,14 @@ assert sc['плохой']['profit'] < sc['обычный']['profit'] < sc['хо�
 # 4. параметры с листа (строки с пробелами и запятыми) разбираются
 p3 = model.params({'trips': ' 42 ', 'rate': '10 500', 'fuel': '18,5', 'fixed': {'Аренда машины': '5 000'}})
 assert p3['trips'] == 42 and p3['rate'] == 10500 and p3['fuel'] == 18.5, p3
-assert p3['fixed']['Аренда машины'] == 5000 and p3['fixed']['Аренда помещения'] == 16239, p3['fixed']
+assert p3['fixed'] == {'Аренда машины': 5000}, p3['fixed']  # пришли с листа — умолчания не подмешиваются
 
 # 5. отчёт содержит сценарии и безубыточность
 t = model.text(p)
 assert 'Финансовая модель' in t and 'плохой' in t and 'Безубыточность' in t, t
 
 # 6. при убыточном рейсе безубыточности нет и это сказано
-p4 = model.params({'rate': 3000, 'salary': 3000})
+p4 = model.params({'rate': 3000, 'salary_pct': 90})
 assert model.calc(p4)['breakeven'] is None
 assert 'Безубыточности нет' in model.text(p4)
 
