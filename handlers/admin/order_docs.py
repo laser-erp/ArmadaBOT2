@@ -50,10 +50,17 @@ def options(track_id):
     inn = meta.get('fields', {}).get('inn')
     if inn:
         add(bank_store.client(inn).get('email'), 'карточка заказчика')
+    # 11.12 (Евгений: «а что бот не знает, чей это трек?»): только адреса ЭТОГО заказчика —
+    # чужие фирмы из «недавно писал» больше не подмешиваются (в списке трека был irina@altlines.ru)
+    domains = {a.split('@')[-1] for a in seen if '@' in a}
     for r in reversed(list(bank_store.load('mail_replies').values())):
         if len(out) >= 5:
             break
-        add(r.get('to'), 'недавно писал', message_id=r.get('message_id', ''), box=r.get('box', ''),
+        to = firm_clean(r.get('to') or '')
+        m = re.search(r'@([\w.-]+)', to)
+        if not m or m.group(1).lower() not in domains:
+            continue
+        add(to, 'недавно писал', message_id=r.get('message_id', ''), box=r.get('box', ''),
             subject=r.get('subject', ''))
     return out
 
