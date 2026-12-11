@@ -121,6 +121,12 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
     folder = f'files/{track_id}'
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     track = await get_all_tracks_by_id(db, int(track_id))
+    try:  # 11.12: заказ закрыт — ЭТрН оформляет грузоотправитель, нам остаётся дождаться подписи (напоминание через 2 дня)
+        from utils import order_marks
+        if not order_marks.get(track_id, 'etrn'):
+            order_marks.set_(track_id, 'etrn')
+    except Exception:
+        logging.exception('ЭТрН: отметка ожидания подписи по заказу %s', track_id)
     await update_tracking_status(db, int(track_id), 'unpay')
     rider = await get_rider_by_user_id(db, track.user_id)
     markup = await choose_menu(query.from_user.id, db)

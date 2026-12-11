@@ -103,14 +103,14 @@ assert '✔ получены' in t and '✔ оригиналы сданы' in t 
 
 # 11. ЭДО и ЭТрН: пока не отмечены — кнопки есть, в шапке «•»
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'), None, True))
-assert 'oed_24' in k and 'oet_24' in k, k
+assert 'oed_24' in k and 'oeo_24' in k, k   # ЭТрН оформляет грузоотправитель — нам только подпись
 t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'))
 assert '• ЭТрН не подписана' in t and '✔ отправлены на e-mail' in t, t
 # 12. отметили ЭДО и ЭТрН — кнопка «подписана», в шапке «не подписана»
 oc.mark(24, 'edo')
 oc.mark(24, 'etrn')
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(), None, True))
-assert 'oed_24' not in k and 'oet_24' not in k and 'oeo_24' in k, k
+assert 'oed_24' not in k and 'oeo_24' in k, k
 t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st())
 assert '✔ счёт и акт — ЭДО' in t and '• ЭТрН не подписана' in t, t
 oc.mark(24, 'etrn_ok')

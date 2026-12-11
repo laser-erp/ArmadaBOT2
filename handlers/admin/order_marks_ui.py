@@ -20,7 +20,7 @@ def mark(tid, what):
 async def mark_btn(query: CallbackQuery):
     """Нажали «✅ …» — поставить дату, убрать кнопки, ответить."""
     code, tid = (query.data or '').split('_', 1)
-    what = {'oed': 'edo', 'oet': 'etrn', 'oeo': 'etrn_ok'}.get(code, '')
+    what = {'oed': 'edo', 'oet': 'etrn', 'oeo': 'etrn_ok'}.get(code, '')  # oet — старые сообщения
     if not what:
         return
     day = order_marks.set_(tid, what)

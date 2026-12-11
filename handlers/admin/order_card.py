@@ -112,10 +112,9 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper=''):
         m.row(_btn('📤 Отправить заказчику на e-mail', f'bkm_{key}'))  # письмо со счётом и актом
     if (doc.get('bill') or doc.get('act')) and not mark_of(track.id, 'edo'):
         m.row(_btn('✅ Счёт и акт по ЭДО', f'oed_{track.id}'))  # 11.12: ЭДО = оригиналы, бумага не нужна
-    if not mark_of(track.id, 'etrn'):
-        m.row(_btn('✅ ЭТрН оформлена', f'oet_{track.id}'))  # 11.12: накладная была (подпись — отдельно)
-    elif not mark_of(track.id, 'etrn_ok'):
-        m.row(_btn('✅ ЭТрН подписана', f'oeo_{track.id}'))  # 11.12: подписали — напоминания прекратятся
+    if not mark_of(track.id, 'etrn_ok'):
+        # 11.12: ЭТрН оформляет грузоотправитель перед рейсом — нам важно только «подписана или нет»
+        m.row(_btn('✅ ЭТрН подписана', f'oeo_{track.id}'))
     if paper and not st['sent']:
         m.row(_btn('📮 Документы отправлены', f'bkp_k_{key}'))  # 11.12: дата отправки бумаг (столбец F)
     elif paper and st['sent'] and not st['got']:
