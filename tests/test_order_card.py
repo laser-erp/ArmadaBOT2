@@ -56,7 +56,10 @@ assert not any(x.startswith('zv_sign') for x in k), k
 
 # 6. строка шагов: ✔ по сделанному
 t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(sent='12.12', paid='15.12'))
-assert t.startswith('Шаги: ✔ рассчитан') and '✔ счёт' in t and '✔ отправлено' in t and '✔ оплачено 15.12' in t, t
+assert t.startswith('Шаги: ✔ рассчитан') and '✔ счёт' in t and '✔ отправлены' in t and '✔ оплачено 15.12' in t, t
+assert '• получены' in t, t                                        # отправлены, но получение ещё не отмечено
+t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12'))
+assert '✔ получены' in t and '• получены' not in t, t
 t = oc.marks(Track('unpay'), {}, st())
 assert '• рассчитать' in t and '• счёт' in t and '• акт' in t, t
 
@@ -71,6 +74,10 @@ assert 'tkq_24' not in k, k
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1}, st(scans='11.12 трек 802… → a@b.ru'), None, True, '80204028171063', True))
 assert 'tkq_24' not in k, k
 
+# 8а. письмо ушло (scans), но дата отправки в календаре не отмечена → «Документы отправлены»
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 счёт и акт → a@b.ru'),
+                None, True))
+assert 'bkp_k_K' in k and 'bkm_K' not in k, k
 # 8. после отправки видны следующие шаги: оригиналы, получение, оплата
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12'), None, True,
                 unhanded=True))

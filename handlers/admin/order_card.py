@@ -36,7 +36,9 @@ def marks(track, doc, st, unhanded=False):
     else:
         out.append('✔ счёт' if doc.get('bill') else '• счёт')
         out.append('✔ акт' if doc.get('act') else '• акт')
-    out.append('✔ отправлено' if (st['sent'] or st['scans']) else '• отправить')
+    out.append('✔ отправлены' if (st['sent'] or st['scans']) else '• отправить документы')
+    if st['sent'] or st['scans']:
+        out.append('✔ получены' if st['got'] else '• получены')
     if unhanded:  # 11.12: конверт оформлен, но на почту не сдан
         out.append('• оригиналы')
     elif st['sent'] or st['scans']:
@@ -88,15 +90,18 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, unhanded=Fals
             if not doc.get('act'):
                 m.insert(_btn('📄 Акт', f'bk_a_{key}'))
     if (doc.get('bill') or doc.get('act')) and not (st['sent'] or st['scans']):
-        m.row(_btn('📤 Отправить заказчику', f'bkm_{key}'))
+        m.row(_btn('📤 Отправить заказчику', f'bkm_{key}'))  # письмо со счетом и актом
+    if (doc.get('bill') or doc.get('act')) and (st['sent'] or st['scans']) and not st['sent']:
+        m.row(_btn('📮 Документы отправлены', f'bkp_k_{key}'))  # 11.12: отметить дату отправки (столбец F)
+    elif st['sent'] and not st['got']:
+        m.row(_btn('📬 Документы получены', f'bkp_k_{key}'))  # 11.12: дата получения (столбец G) — от неё срок оплаты
     if zid and not signed:
         m.row(_btn('✍️ Подписать заявку', 'zv_sign'))
     if trk and not trk_sent:  # 11.12: трек есть, заказчику не отправлен — кнопка в карточке (вопрос из чата теряется)
         m.row(_btn('📧 Отправить трек заказчику', f'tkq_{track.id}'))
     if unhanded:  # 11.12: конверт оформлен — сдать на почте
         m.row(_btn('📮 Сдать отправление на почту', f'plh_{track.id}'))
-    if st['sent'] and not st['got']:  # 11.12: отправлено — отметить, что заказчик получил
-        m.row(_btn('📮 Документы получены', f'bkp_k_{key}'))
+
     if doc.get('bill') and not st['paid']:  # 11.12: проверить оплату, не выходя из карточки
         m.row(_btn('💳 Проверить оплату', 'bk_check'))
     m.row(_btn('🖨 Печать пакетом', f'prn_{track.id}'), _btn('📮 Письмо с оригиналами', f'pl_{track.id}'))
