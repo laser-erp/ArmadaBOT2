@@ -60,4 +60,15 @@ assert t.startswith('Шаги: ✔ рассчитан') and '✔ счёт' in t 
 t = oc.marks(Track('unpay'), {}, st())
 assert '• рассчитать' in t and '• счёт' in t and '• акт' in t, t
 
+# 7. трек есть, заказчику не отправлен — кнопка в карточке; отправлен — кнопки нет
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1}, st(), None, True, '80204028171063', False))
+assert 'tkq_24' in k, k
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1}, st(), None, True, '80204028171063', True))
+assert 'tkq_24' not in k, k
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1}, st(), None, True, '', True))
+assert 'tkq_24' not in k, k
+# трек отправлен и виден в календаре («Заказчику по e-mail») — тоже молчим
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1}, st(scans='11.12 трек 802… → a@b.ru'), None, True, '80204028171063', True))
+assert 'tkq_24' not in k, k
+
 print('ok: карточка заказа показывает только несделанные шаги, сделанное — ✔ в тексте')
