@@ -1,0 +1,106 @@
+"""Карточка заказа — все действия в одном месте (11.12: Евгений — «все кнопки по завершённому заказу и убирать
+уже сделанные, иначе приходится искать в разных местах»). Вынесено из orders_list.py (файл > 200 строк).
+Сделанные шаги: ✔ в тексте, кнопки — только на несделанное."""
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from utils.busy import run
+
+STATUS = {'active': 'в пути', 'unpay': 'закрыт, не рассчитан', 'payment': 'рассчитан'}
+
+
+def _btn(t, d):
+    return InlineKeyboardButton(text=t, callback_data=d)
+
+
+def who(track):
+    """Заказчик заказа — по заявке, иначе из таблицы (то же, что в списке)."""
+    from utils import zayavka_queue as zq
+    from handlers.admin.orders_list import _who
+    return _who(track)
+
+
+def _route(track):
+    """2.12: полный маршрут из заявки (загрузка → выгрузка), иначе как записан в заказе."""
+    try:
+        from utils import order_info
+        return order_info.route(order_info.fields_for(track.id)) or track.track or '—'
+    except Exception:
+        return track.track or '—'
+
+
+def marks(track, doc, st):
+    """11.12: что по заказу уже сделано — ✔ и • прямо в карточке, кнопки остаются только на несделанное."""
+    out = ['✔ рассчитан' if track.status == 'payment' else '• рассчитать']
+    if st['cash']:
+        out.append('✔ наличные (счёт не нужен)')
+    else:
+        out.append('✔ счёт' if doc.get('bill') else '• счёт')
+        out.append('✔ акт' if doc.get('act') else '• акт')
+    out.append('✔ отправлено' if (st['sent'] or st['scans']) else '• отправить')
+    if st['paid']:
+        out.append('✔ оплачено ' + str(st['paid']))
+    return 'Шаги: ' + ' · '.join(out)
+
+
+def card_text(track, who):
+    from utils import bank_docs, bank_store
+    from utils import pochta_otpravka as po, trip_state
+    doc = bank_store.load('docs').get(bank_docs.key_for(track_id=track.id), {})
+    let = po.letter(f'armada-{track.id}') if po.ready() else {}
+    st = trip_state.state(track.id)
+    rows = [f'📦 Заказ №{track.id} · {track.time or ""} · {STATUS.get(track.status, track.status or "")}',
+            f'Заказчик: {who or "—"}', f'Маршрут: {_route(track)}', marks(track, doc, st)]
+    try:  # 7.12: логист из подписи письма с заявкой
+        from utils import zayavka_queue as zq
+        c = (zq.for_track(track.id)[1] or {}).get('mail_contact')
+        if c:
+            rows.append(f'Логист: {c}')
+    except Exception:
+        pass
+    return '\n'.join(rows + trip_state.lines(st, doc, let))  # 2.12: наличные, трек с чека
+
+
+def keys(track, key, doc, st, zid, signed):
+    """Кнопки — только на несделанные шаги (11.12: «убирать уже сделанные»)."""
+    m = InlineKeyboardMarkup(row_width=2)
+    if track.status == 'unpay':
+        m.row(_btn(f'💰 Рассчитать заказ №{track.id}', f'conorder_{track.id}'))
+    if not st['cash']:
+        if not doc.get('bill') and not doc.get('act'):
+            m.row(_btn('🧾 + 📄 Счёт и акт', f'bk_2_{key}'))
+        else:
+            if not doc.get('bill'):
+                m.insert(_btn('🧾 Счёт', f'bk_b_{key}'))
+            if not doc.get('act'):
+                m.insert(_btn('📄 Акт', f'bk_a_{key}'))
+    if (doc.get('bill') or doc.get('act')) and not (st['sent'] or st['scans']):
+        m.row(_btn('📤 Отправить заказчику', f'bkm_{key}'))
+    if zid and not signed:
+        m.row(_btn('✍️ Подписать заявку', 'zv_sign'))
+    m.row(_btn('🖨 Печать пакетом', f'prn_{track.id}'), _btn('📮 Письмо с оригиналами', f'pl_{track.id}'))
+    m.row(_btn('📝 Изменить заказ', f'update_track_{track.id}'))
+    from handlers.admin.orders_ahead import BACK
+    m.add(_btn(BACK, 'orders_back'))
+    if zid and not signed:  # 11.12: кнопке подписи нужен номер заявки (middlewares/zv_tag)
+        from middlewares.zv_tag import tag
+        tag(m, zid)
+    return m
+
+
+async def show_card(message, db, tid, edit=False):
+    """11.12: все действия по заказу — в одной карточке; сделанные шаги кнопок не дают."""
+    from utils import bank_docs, bank_store, trip_state
+    from utils import zayavka_queue as zq
+    from utils.db_query import get_all_tracks_by_id
+    track = await get_all_tracks_by_id(db, int(tid))
+    if not track:
+        await message.answer(f'Заказ №{tid} не нашёл.')
+        return
+    name = await run(who, track)
+    key = await run(bank_docs.key_for, None, track.id)
+    doc = bank_store.load('docs').get(key, {})
+    st = await run(trip_state.state, track.id)
+    zid, meta = zq.for_track(track.id)
+    signed = bool(meta.get('signed')) if zid else True
+    from handlers.admin.orders_ahead import edit_or_answer
+    await edit_or_answer(message, await run(card_text, track, name), keys(track, key, doc, st, zid, signed), edit)
