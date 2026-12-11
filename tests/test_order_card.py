@@ -81,16 +81,20 @@ k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 с
 assert 'bkp_k_K' in k and 'bkm_K' not in k, k
 # 8. после отправки видны следующие шаги: оригиналы, получение, оплата
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12'), None, True,
-                unhanded=True))
+                paper='ready'))
 assert 'plh_24' in k and 'bkp_k_K' in k and 'bk_check' in k, k
 # 9. всё получено и оплачено — этих кнопок уже нет
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12', paid='15.12'),
                 None, True))
 assert not any(x in k for x in ('plh_24', 'bkp_k_K', 'bk_check')), k
 # 10. шаги в тексте: оригиналы/оплата
-t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'), unhanded=True)
-assert '• оригиналы' in t and '• оплата' in t, t
+t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'), paper='ready')
+assert '• оригиналы подготовлены' in t and '• оплата' in t, t
+t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'), paper='handed')
+assert '✔ оригиналы сданы' in t and 'подготовлены' not in t, t
+t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'))  # бумаги не нужны — шага нет
+assert 'оригиналы' not in t, t
 t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12', got='14.12', paid='15.12'))
-assert '✔ оригиналы' in t and '✔ получены' in t and '✔ оплачено 15.12' in t, t
+assert '✔ получены' in t and '✔ оплачено 15.12' in t, t
 
 print('ok: карточка заказа показывает только несделанные шаги, сделанное — ✔ в тексте')

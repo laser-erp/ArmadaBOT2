@@ -12,6 +12,23 @@ def _btn(t, d):
     return InlineKeyboardButton(text=t, callback_data=d)
 
 
+def paper(tid):
+    """Конверт с оригиналами: '' — нет или не нужен, 'ready' — оформлен (надо сдать), 'handed' — сдан/есть статус."""
+    try:
+        from utils import bank_store, pochta_otpravka as po
+        if not po.ready():
+            return ''
+        let = po.letter(f'armada-{tid}') or {}
+        if not let.get('id'):
+            return ''
+        track = str(let.get('track') or '')
+        if let.get('handed') or (track and (bank_store.load('post_status') or {}).get(track)):
+            return 'handed'
+        return 'ready'
+    except Exception:
+        return ''
+
+
 def who(track):
     """Заказчик заказа — по заявке, иначе из таблицы (то же, что в списке)."""
     from utils import zayavka_queue as zq
@@ -28,7 +45,7 @@ def _route(track):
         return track.track or '—'
 
 
-def marks(track, doc, st, unhanded=False):
+def marks(track, doc, st, paper=''):
     """11.12: что по заказу уже сделано — ✔ и • прямо в карточке, кнопки остаются только на несделанное."""
     out = ['✔ рассчитан' if track.status == 'payment' else '• рассчитать']
     if st['cash']:
@@ -39,10 +56,10 @@ def marks(track, doc, st, unhanded=False):
     out.append('✔ отправлены' if (st['sent'] or st['scans']) else '• отправить документы')
     if st['sent'] or st['scans']:
         out.append('✔ получены' if st['got'] else '• получены')
-    if unhanded:  # 11.12: конверт оформлен, но на почту не сдан
-        out.append('• оригиналы')
-    elif st['sent'] or st['scans']:
-        out.append('✔ оригиналы')
+    if paper == 'ready':  # 11.12: конверт оформлен, но на почту не сдан
+        out.append('• оригиналы подготовлены')
+    elif paper == 'handed':
+        out.append('✔ оригиналы сданы')
     if st['paid']:
         out.append('✔ оплачено ' + str(st['paid']))
     else:
@@ -56,14 +73,8 @@ def card_text(track, who):
     doc = bank_store.load('docs').get(bank_docs.key_for(track_id=track.id), {})
     let = po.letter(f'armada-{track.id}') if po.ready() else {}
     st = trip_state.state(track.id)
-    unhanded = False
-    try:  # 11.12: конверт оформлен, но на почту не сдан
-        from utils import to_send
-        unhanded = any(str(tid) == str(track.id) for _, tids, _ in to_send.unhanded() for tid in tids)
-    except Exception:
-        pass
     rows = [f'📦 Заказ №{track.id} · {track.time or ""} · {STATUS.get(track.status, track.status or "")}',
-            f'Заказчик: {who or "—"}', f'Маршрут: {_route(track)}', marks(track, doc, st, unhanded)]
+            f'Заказчик: {who or "—"}', f'Маршрут: {_route(track)}', marks(track, doc, st, paper(track.id))]
     try:  # 7.12: логист из подписи письма с заявкой
         from utils import zayavka_queue as zq
         c = (zq.for_track(track.id)[1] or {}).get('mail_contact')
@@ -74,7 +85,7 @@ def card_text(track, who):
     return '\n'.join(rows + trip_state.lines(st, doc, let))  # 2.12: наличные, трек с чека
 
 
-def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, unhanded=False):
+def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper=''):
     """Кнопки — только на несделанные шаги (11.12: «убирать уже сделанные»)."""
     m = InlineKeyboardMarkup(row_width=2)
     if track.status == 'unpay':
@@ -97,7 +108,7 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, unhanded=Fals
         m.row(_btn('✍️ Подписать заявку', 'zv_sign'))
     if trk and not trk_sent:  # 11.12: трек есть, заказчику не отправлен — кнопка в карточке (вопрос из чата теряется)
         m.row(_btn('📧 Отправить трек заказчику', f'tkq_{track.id}'))
-    if unhanded:  # 11.12: конверт оформлен — сдать на почте
+    if paper == 'ready':  # 11.12: конверт оформлен — сдать на почте
         m.row(_btn('📮 Сдать отправление на почту', f'plh_{track.id}'))
 
     if doc.get('bill') and not st['paid']:  # 11.12: проверить оплату, не выходя из карточки
@@ -127,12 +138,7 @@ async def show_card(message, db, tid, edit=False):
     st = await run(trip_state.state, track.id)
     zid, meta = zq.for_track(track.id)
     signed = bool(meta.get('signed')) if zid else True
-    unhanded = False
-    try:  # 11.12: конверт оформлен, но не сдан — кнопка «Сдать отправление на почту»
-        from utils import to_send
-        unhanded = any(str(tid) == str(track.id) for _, tids, _ in await run(to_send.unhanded) for tid in tids)
-    except Exception:
-        pass
+    paper_state = await run(paper, track.id)
     trk, trk_sent = '', True
     try:  # 11.12: трек письма — из «Почты» или календаря; отправлен ли — из track_offer и столбца «Заказчику по e-mail»
         from handlers.admin.track_send import _track
@@ -143,4 +149,4 @@ async def show_card(message, db, tid, edit=False):
         pass
     from handlers.admin.orders_ahead import edit_or_answer
     await edit_or_answer(message, await run(card_text, track, name),
-                         keys(track, key, doc, st, zid, signed, trk, trk_sent, unhanded), edit)
+                         keys(track, key, doc, st, zid, signed, trk, trk_sent, paper_state), edit)
