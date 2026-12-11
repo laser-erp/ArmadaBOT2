@@ -1,7 +1,10 @@
 """Карточка заказа — все действия в одном месте (11.12: Евгений — «все кнопки по завершённому заказу и убирать
 уже сделанные, иначе приходится искать в разных местах»). Вынесено из orders_list.py (файл > 200 строк).
 Сделанные шаги: ✔ в тексте, кнопки — только на несделанное."""
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+import datetime
+
+from aiogram import Dispatcher
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
 from utils.busy import run
 
@@ -10,6 +13,30 @@ STATUS = {'active': 'в пути', 'unpay': 'закрыт, не рассчита
 
 def _btn(t, d):
     return InlineKeyboardButton(text=t, callback_data=d)
+
+
+def mark_of(tid, what):
+    """Отметка по заказу (11.12): 'edo' — счёт и акт по ЭДО, 'etrn' — ЭТрН оформлена. '' если нет."""
+    from utils import bank_store
+    return ((bank_store.load('order_marks') or {}).get(str(tid)) or {}).get(what) or ''
+
+
+def mark(tid, what):
+    """Поставить отметку с сегодняшней датой."""
+    from utils import bank_store
+    data = bank_store.load('order_marks') or {}
+    data.setdefault(str(tid), {})[what] = datetime.date.today().isoformat()
+    bank_store.save('order_marks', data)
+    return data[str(tid)][what]
+
+
+async def mark_btn(query: CallbackQuery):
+    """✅ счёт и акт по ЭДО / ✅ ЭТрН — отметить, чтобы бот больше не спрашивал."""
+    code, tid = (query.data or '').split('_', 1)
+    what = 'edo' if code == 'oed' else 'etrn'
+    day = mark(tid, what)
+    word = 'Счёт и акт — по ЭДО' if what == 'edo' else 'ЭТрН — оформлена'
+    await query.message.answer(f'✅ Заказ №{tid}: {word} ({day}).')
 
 
 def paper(tid):
@@ -53,7 +80,11 @@ def marks(track, doc, st, paper=''):
     else:
         out.append('✔ счёт' if doc.get('bill') else '• счёт')
         out.append('✔ акт' if doc.get('act') else '• акт')
-    out.append('✔ отправлены на e-mail' if st['scans'] else '• отправить на e-mail')
+    if mark_of(track.id, 'edo'):
+        out.append('✔ счёт и акт — ЭДО')
+    else:
+        out.append('✔ отправлены на e-mail' if st['scans'] else '• отправить на e-mail')
+    out.append('✔ ЭТрН' if mark_of(track.id, 'etrn') else '• ЭТрН')
     if paper:  # 11.12: бумажные оригиналы — отдельный шаг (Почта России), не путать с e-mail
         out.append('✔ оригиналы сданы' if paper == 'handed' else '• оригиналы подготовлены')
         if st['sent'] or paper == 'handed':
@@ -99,6 +130,10 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper=''):
                 m.insert(_btn('📄 Акт', f'bk_a_{key}'))
     if (doc.get('bill') or doc.get('act')) and not (st['sent'] or st['scans']):
         m.row(_btn('📤 Отправить заказчику на e-mail', f'bkm_{key}'))  # письмо со счётом и актом
+    if (doc.get('bill') or doc.get('act')) and not mark_of(track.id, 'edo'):
+        m.row(_btn('✅ Счёт и акт по ЭДО', f'oed_{track.id}'))  # 11.12: ЭДО = оригиналы, бумага не нужна
+    if not mark_of(track.id, 'etrn'):
+        m.row(_btn('✅ ЭТрН оформлена', f'oet_{track.id}'))  # 11.12: пока только факт, подпись позже
     if paper and not st['sent']:
         m.row(_btn('📮 Документы отправлены', f'bkp_k_{key}'))  # 11.12: дата отправки бумаг (столбец F)
     elif paper and st['sent'] and not st['got']:
@@ -149,3 +184,10 @@ async def show_card(message, db, tid, edit=False):
     from handlers.admin.orders_ahead import edit_or_answer
     await edit_or_answer(message, await run(card_text, track, name),
                          keys(track, key, doc, st, zid, signed, trk, trk_sent, paper_state), edit)
+
+
+def register_order_card_marks(dp):
+    """✅ «Счёт и акт по ЭДО» и «ЭТрН оформлена» — отметки из карточки заказа (11.12)."""
+    import config
+    dp.register_callback_query_handler(mark_btn, lambda c: (c.data or '').startswith(('oed_', 'oet_'))
+                                       and c.from_user.id in config.admin, state='*')

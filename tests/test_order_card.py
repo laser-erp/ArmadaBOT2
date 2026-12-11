@@ -8,7 +8,10 @@ cfg = types.ModuleType('config')
 cfg.__dict__.update(admin=[1], token='', GS_table='', GS_macros='', TOCHKA_JWT='x')
 sys.modules['config'] = cfg
 import gspread  # noqa: E402
+import tempfile  # noqa: E402
 gspread.service_account = lambda **kw: types.SimpleNamespace(open_by_url=lambda u: None)
+from utils import bank_store  # noqa: E402
+bank_store.BASE = tempfile.mkdtemp()  # отметки ЭДО/ЭТрН — в свой каталог, живые файлы не трогаем
 
 from handlers.admin import order_card as oc  # noqa: E402
 
@@ -97,5 +100,20 @@ t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12'))  # бумаги н
 assert 'оригиналы' not in t, t
 t = oc.marks(Track('payment'), {'bill': 1}, st(sent='12.12', got='14.12', paid='15.12'), paper='handed')
 assert '✔ получены' in t and '✔ оригиналы сданы' in t and '✔ оплачено 15.12' in t, t
+
+# 11. ЭДО и ЭТрН: пока не отмечены — кнопки есть, в шапке «•»
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'), None, True))
+assert 'oed_24' in k and 'oet_24' in k, k
+t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'))
+assert '• ЭТрН' in t and '✔ отправлены на e-mail' in t, t
+# 12. отметили ЭДО и ЭТрН — кнопок нет, в шапке ✔
+oc.mark(24, 'edo')
+oc.mark(24, 'etrn')
+k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(), None, True))
+assert 'oed_24' not in k and 'oet_24' not in k, k
+t = oc.marks(Track('payment'), {'bill': 1, 'act': 2}, st())
+assert '✔ счёт и акт — ЭДО' in t and '✔ ЭТрН' in t, t
+# 13. отметки хранятся по заказу
+assert oc.mark_of(24, 'edo') and not oc.mark_of(99, 'edo')
 
 print('ok: карточка заказа показывает только несделанные шаги, сделанное — ✔ в тексте')
