@@ -60,7 +60,7 @@ def card_text(track, who):
     return '\n'.join(rows + trip_state.lines(st, doc, let))  # 2.12: наличные, трек с чека
 
 
-def keys(track, key, doc, st, zid, signed):
+def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False):
     """Кнопки — только на несделанные шаги (11.12: «убирать уже сделанные»)."""
     m = InlineKeyboardMarkup(row_width=2)
     if track.status == 'unpay':
@@ -77,6 +77,8 @@ def keys(track, key, doc, st, zid, signed):
         m.row(_btn('📤 Отправить заказчику', f'bkm_{key}'))
     if zid and not signed:
         m.row(_btn('✍️ Подписать заявку', 'zv_sign'))
+    if trk and not trk_sent:  # 11.12: трек есть, заказчику не отправлен — кнопка в карточке (вопрос из чата теряется)
+        m.row(_btn('📧 Отправить трек заказчику', f'tkq_{track.id}'))
     m.row(_btn('🖨 Печать пакетом', f'prn_{track.id}'), _btn('📮 Письмо с оригиналами', f'pl_{track.id}'))
     m.row(_btn('📝 Изменить заказ', f'update_track_{track.id}'))
     from handlers.admin.orders_ahead import BACK
@@ -102,5 +104,14 @@ async def show_card(message, db, tid, edit=False):
     st = await run(trip_state.state, track.id)
     zid, meta = zq.for_track(track.id)
     signed = bool(meta.get('signed')) if zid else True
+    trk, trk_sent = '', True
+    try:  # 11.12: трек письма — из «Почты» или календаря; отправлен ли — из track_offer и столбца «Заказчику по e-mail»
+        from handlers.admin.track_send import _track
+        trk = await run(_track, track.id)
+        offered = (bank_store.load('track_offer') or {}).get(trk)
+        trk_sent = offered == 'sent' or bool(st['scans'])
+    except Exception:
+        pass
     from handlers.admin.orders_ahead import edit_or_answer
-    await edit_or_answer(message, await run(card_text, track, name), keys(track, key, doc, st, zid, signed), edit)
+    await edit_or_answer(message, await run(card_text, track, name),
+                         keys(track, key, doc, st, zid, signed, trk, trk_sent), edit)
