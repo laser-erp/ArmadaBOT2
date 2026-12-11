@@ -175,6 +175,8 @@ def add_jobs(bot, session_factory):
     from handlers.admin.self_update import sync_pin  # 1.12: закреп «есть обновление» — появляется/снимается сам
     from handlers.admin.fuel_bank import job as fuel_bank_job  # 9.12: заправки из банка без пары в «Заправках»
     scheduler.add_job(fuel_bank_job, 'cron', hour=10, minute=27, args=[bot])
+    from handlers.admin.etrn_remind import job as etrn_job  # 11.12: неподписанная ЭТрН — напомнить
+    scheduler.add_job(etrn_job, 'cron', hour=10, minute=15, args=[bot])
     from handlers.admin.call_list import job as call_list_job  # 9.12: «Кому позвонить» — по понедельникам
     scheduler.add_job(call_list_job, 'cron', day_of_week='mon', hour=10, minute=40, args=[bot])
     from handlers.admin.avito_week import job as avito_week_job  # 9.12: Авито за неделю — по понедельникам
