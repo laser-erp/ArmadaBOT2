@@ -35,14 +35,15 @@ def options(track_id):
         to = re.sub(r'.*<([^>]+)>.*', r'\1', to or '').strip().lower()
         if '@' not in to:  # 11.12: это не адрес (например, имя из заголовка) — пропускаем
             return
-        kw = {**kw, 'firm': short_firm(own if why in ('откуда пришла заявка', 'адрес из заявки', 'карточка заказчика') else '') or short_firm(firm_of(to))}
+        name = own if why in ('откуда пришла заявка', 'адрес из заявки', 'карточка заказчика') else ''
+        kw = {**kw, 'firm': firm_label(name or firm_of(to), to)}
         from utils.mail_kind import is_system
         if to and to not in seen and not company.is_ours(to) and not is_system(to):  # 7.12: служебные адреса не предлагаем
             seen.add(to)
             out.append({'to': to, 'why': why, **kw})
     _, meta = zq.for_track(track_id)
     meta = meta or {}
-    from utils.firm import firm_of, clean as firm_clean, short_firm  # 8.12: на кнопках — названия фирм; 11.12: разбор и сокращение
+    from utils.firm import firm_of, label as firm_label, clean as firm_clean  # 8.12: на кнопках — названия фирм; 11.12: разбор, сокращение, адрес если названия нет
     own = re.sub(r'\s+', ' ', str((meta.get('fields') or {}).get('name') or '')).strip()[:40]
     add(meta.get('mail_reply_to'), 'откуда пришла заявка', message_id=meta.get('mail_message_id', ''),
         box=meta.get('mail_box', ''), subject=meta.get('mail_subject', ''))

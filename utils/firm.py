@@ -49,3 +49,13 @@ def short_firm(name, limit=32):
         if len(w) >= 4:  # ИП Фамилия Имя Отчество → ИП Фамилия И.О.
             s = f'{w[0]} {w[1]} ' + '.'.join(x[:1] for x in w[2:4]) + '.'
     return s[:limit]
+
+
+GENERIC = ('ООО', 'ИП', 'АО', 'ПАО', 'ЗАО', 'ОАО', 'ОДО', 'АНО')
+
+
+def label(name, address):
+    """Подпись кнопки: название фирмы, а если в карточке только «ООО»/«ИП» без имени — адрес почты
+    (11.12: в списке «кому отправить» была кнопка «ООО» — без названия)."""
+    s = short_firm(name)
+    return s if s and s not in GENERIC else str(address or '')
