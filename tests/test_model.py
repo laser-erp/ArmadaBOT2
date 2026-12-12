@@ -16,7 +16,8 @@ assert abs(r['fuel'] - 54432) < 1, r
 assert abs(r['salary'] - 90000) < 1, r   # 30% от 300 000
 assert abs(r['fixed'] - 21239) < 1, r
 assert abs(r['tax'] - 24000) < 1, r
-assert abs(r['profit'] - (300000 - 54432 - 90000 - 21239 - 24000)) < 1, r
+assert abs(r['profit'] - (300000 - 54432 - r['repair'] - 90000 - 21239 - 24000)) < 1, r
+assert abs(r['repair'] - (30 * 120 * 5.5)) < 1, r['repair']   # ремонт 4 + шины 1,5 ₽/км
 
 # 2. безубыточность считается и сходится: при таком числе рейсов прибыль ≈ 0
 need = r['breakeven']
@@ -34,12 +35,12 @@ assert p3['fixed'] == {'Аренда машины': 5000}, p3['fixed']  # при
 
 # 5. отчёт содержит сценарии и безубыточность
 t = model.text(p)
-assert 'Финансовая модель' in t and 'плохой' in t and 'Безубыточность' in t, t
+assert 'Модель' in t and 'плохой' in t.lower() and 'в ноль' in t.lower(), t
 
 # 6. при убыточном рейсе безубыточности нет и это сказано
 p4 = model.params({'rate': 3000, 'salary_pct': 90})
 assert model.calc(p4)['breakeven'] is None
-assert 'Безубыточности нет' in model.text(p4)
+assert 'В ноль не выходит' in model.text(p4)
 
 # 7. параметры с листа «Модель» читаются по подписям (блок ПАРАМЕТРЫ / ПОСТОЯННЫЕ)
 

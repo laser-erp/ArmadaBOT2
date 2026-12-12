@@ -11,6 +11,8 @@ DEFAULTS = {
     'rate': 10000,     # ставка за рейс, ₽
     'fuel': 18.0,      # расход, л на 100 км
     'price': 84.0,     # цена ДТ, ₽/л
+    'repair_km': 4.0,  # ремонт и обслуживание, ₽/км (из «Себестоимости 277»)
+    'tyres_km': 1.5,   # износ шин, ₽/км (90 000 ₽ / 60 000 км)
     'salary_pct': 30.0,  # ЗП водителя, % от стоимости рейса (Евгений 11.12: «% от стоимости рейса»)
     'tax': 8.0,        # налог (АУСН), % с выручки
     'owner': 0.0,      # ЗП владельца (руководителя), ₽/мес — фикс
@@ -24,6 +26,8 @@ LABELS = {
     'rate': 'Ставка за рейс, ₽',
     'fuel': 'Расход, л/100 км',
     'price': 'Цена ДТ, ₽/л',
+    'repair_km': 'Ремонт и обслуживание, ₽/км',
+    'tyres_km': 'Износ шин, ₽/км',
     'salary_pct': 'ЗП водителя, % от выручки',
     'tax': 'Налог, % с выручки',
     'owner': 'ЗП владельца, ₽/мес',
@@ -62,18 +66,20 @@ def calc(p, k=1.0):
     """Один сценарий: k — множитель по числу рейсов (0,85 / 1 / 1,15)."""
     trips = max(0.0, float(p['trips']) * k)
     revenue = trips * float(p['rate'])
-    litres = trips * float(p['km']) * float(p['fuel']) / 100.0
+    km_all = trips * float(p['km'])
+    litres = km_all * float(p['fuel']) / 100.0
     fuel = litres * float(p['price'])
+    repair = km_all * float(p.get('repair_km') or 0.0) + km_all * float(p.get('tyres_km') or 0.0)
     salary = revenue * float(p['salary_pct']) / 100.0
     fixed = sum(float(x) for x in p['fixed'].values())
     tax = revenue * float(p['tax']) / 100.0
-    profit = revenue - fuel - salary - fixed - tax
-    per_trip = (revenue - fuel - salary - tax) / trips if trips else 0.0
+    profit = revenue - fuel - repair - salary - fixed - tax
+    per_trip = (revenue - fuel - repair - salary - tax) / trips if trips else 0.0
     owner = float(p.get('owner') or 0.0)
     net_owner = owner * (1 - float(p.get('ndfl', 13.0)) / 100.0)
     breakeven = (fixed / per_trip) if per_trip > 0 else None
     return {
-        'k': k, 'trips': trips, 'revenue': revenue, 'fuel': fuel, 'litres': litres,
+        'k': k, 'trips': trips, 'revenue': revenue, 'fuel': fuel, 'litres': litres, 'repair': repair,
         'salary': salary, 'fixed': fixed, 'tax': tax, 'profit': profit,
         'margin': (profit / revenue * 100.0) if revenue else 0.0,
         'breakeven': breakeven,
@@ -105,36 +111,35 @@ def scenarios(p):
 
 
 def text(p, day=None):
-    """Отчёт для чата: параметры, три сценария, безубыточность, что делать при убытке."""
+    """Отчёт для чата: вертикальные блоки (таблица из шести колонок на телефоне ломается)."""
     day = day or datetime.date.today()
-    rows = ['📊 Финансовая модель на ' + day.strftime('%d.%m.%Y'),
-            f'Рейсов в месяц: {money(p["trips"])} · км за рейс: {money(p["km"])} · '
-            f'ставка: {money(p["rate"])} ₽ · расход: {money(p["fuel"], 1)} л/100 · ДТ: {money(p["price"], 2)} ₽/л']
-    rows.append(f'ЗП водителя: {money(p["salary_pct"], 1)}% от выручки · налог: {money(p["tax"], 1)}% · '
-                f'постоянные: {money(sum(p["fixed"].values()))} ₽/мес')
-    rows.append('')
-    head = f'{"сценарий":10} {"рейсов":>7} {"выручка":>11} {"топливо":>10} {"ЗП":>9} {"налог":>8} {"прибыль":>10}'
-    rows.append(head)
+    rows = [f'📊 Модель · {day.strftime("%d.%m.%Y")}',
+            f'{money(p["trips"])} рейсов · {money(p["km"])} км · {money(p["rate"])} ₽ · налог {money(p["tax"], 1)}%',
+            f'Постоянные {money(sum(p["fixed"].values()))} ₽ (лист «Постоянные расходы»)', '']
     for name, r in scenarios(p):
-        rows.append(f'{name:10} {money(r["trips"]):>7} {money(r["revenue"]):>11} {money(r["fuel"]):>10} '
-                    f'{money(r["salary"]):>9} {money(r["tax"]):>8} {money(r["profit"]):>10}')
+        icon = {'плохой': '🟡', 'обычный': '🟢', 'хороший': '🔵'}.get(name, '•')
+        rows.append(f'{icon} {name.capitalize()} ({money(r["trips"])} рейсов)')
+        rows.append(f'  Выручка      {money(r["revenue"]):>9}')
+        rows.append(f'  Топливо      {money(r["fuel"]):>9}')
+        rows.append(f'  Ремонт/шины  {money(r["repair"]):>9}')
+        if r['salary']:
+            rows.append(f'  ЗП водителя  {money(r["salary"]):>9}')
+        rows.append(f'  Налог        {money(r["tax"]):>9}')
+        rows.append(f'  Постоянные   {money(r["fixed"]):>9}')
+        rows.append(f'  Прибыль      {money(r["profit"]):>9}')
+        rows.append('')
     base = calc(p)
-    rows.append('')
     if base['breakeven'] is not None:
-        rows.append(f'🔹 Безубыточность: {money(base["breakeven"], 1)} рейсов в месяц '
-                    f'({money(base["breakeven"] * p["km"])} км), при ставке {money(p["rate"])} ₽.')
+        rows.append(f'🔹 В ноль: {money(base["breakeven"], 1)} рейсов ({money(base["breakeven"] * p["km"])} км)')
     else:
-        rows.append('🔴 Безубыточности нет: рейс не покрывает топливо, ЗП и налог — поднимайте ставку.')
-    rows.append(f'🔹 На один рейс остаётся {money(base["per_trip"])} ₽ после топлива, ЗП и налога.')
-    if base['profit'] < 0:
-        rows.append('🔴 В обычном сценарии убыток — нужна либо ставка выше, либо больше рейсов.')
-    if base['owner']:
-        rows.append(f'👤 ЗП владельца: {money(base["owner"])} ₽ до НДФЛ → на руки {money(base["net_owner"])} ₽; '
-                    f'остаётся в фирме {money(base["left"])} ₽.')
+        rows.append('🔴 В ноль не выходит: рейс не покрывает топливо, ЗП и налог')
+    rows.append(f'🔹 На рейс остаётся {money(base["per_trip"])} ₽')
     rows.append('')
-    rows.append('ЗП владельца → сколько нужно рейсов:')
+    if base['owner']:
+        rows.append(f'👤 Вам {money(base["owner"])} → на руки {money(base["net_owner"])} ₽ · '
+                    f'в фирме {money(base["left"])} ₽')
+    rows.append('Чтобы получить:')
     for a, net, need in owner_table(p):
-        rows.append(f'  {money(a):>8} ₽ (на руки {money(net):>8}) — ' +
+        rows.append(f'  {money(a):>7} ₽ (на руки {money(net):>7}) — ' +
                     (f'{need:.1f} рейсов' if need else 'не покрывается'))
-    rows.append('Параметры правятся на листе «Модель» — /model считает по ним заново.')
     return '\n'.join(rows)
