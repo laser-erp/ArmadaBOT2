@@ -3,6 +3,7 @@
 Показывает, что нового на GitHub (строки deploy/ЗАПУСК.md), по «✅ Выложить» запускает deploy/self_update.sh
 отдельным процессом (бот перезапустится; итог придёт сообщением). Кнопку нажимает Евгений — это его «ок».
 """
+import logging
 import os
 import subprocess
 
@@ -147,10 +148,13 @@ async def sync_pin(bot, force=False):
                 except Exception:
                     pass
             msg = await bot.send_message(a, body, reply_markup=m, disable_notification=True)
-            await bot.pin_chat_message(a, msg.message_id, disable_notification=True)
+            try:  # 12.12: в MAX закрепа нет — сообщение всё равно должно остаться и запомниться
+                await bot.pin_chat_message(a, msg.message_id, disable_notification=True)
+            except Exception:
+                logging.exception('Обновление: закрепить не вышло (сообщение отправлено)')
             pins[key] = {'id': msg.message_id, 'text': body}
         except Exception:
-            pass
+            logging.exception('Обновление: не смог сообщить админу %s', a)
     bot_settings.save(upd_pin=pins)
 
 
