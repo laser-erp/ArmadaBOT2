@@ -86,4 +86,14 @@ row120 = [x for x in tab if x[0] == 120000][0]
 assert abs(row120[1] - 104400) < 1 and row120[2] > 0, row120
 assert 'на руки' in model.text(model.params({'owner': 120000}))
 
+# 11. подписи с единицами («Расход, л/100 км») читаются, а не заменяются умолчаниями
+class WS2:
+    def get_all_values(self):
+        return [['ПАРАМЕТРЫ'], ['Показатель', 'Значение'],
+                ['Рейсов в месяц', '24'], ['Расход, л/100 км', '14,5'], ['Ставка за рейс, ₽', '7 200']]
+
+from gs import model_sheet  # noqa: E402
+got = model_sheet.read_params(WS2())
+assert got.get('trips') == 24 and got.get('fuel') == 14.5 and got.get('rate') == 7200, got
+
 print('ok: модель считает прибыль, безубыточность и сценарии')

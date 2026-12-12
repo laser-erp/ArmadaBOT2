@@ -2,6 +2,7 @@
 Правки админ делает в колонке B блока «ПАРАМЕТРЫ»; /model пересчитывает и переписывает блок «РЕЗУЛЬТАТЫ».
 """
 import datetime
+import re
 
 from gs import sheets
 from utils import model
@@ -19,6 +20,12 @@ def _ws(book):
         return w
 
 
+def _norm(s):
+    """12.12: подписи в листе могут быть с единицами («Расход, л/100 км»), а в LABELS — без.
+    Сравниваем без знаков, пробелов и регистра, иначе параметр молча не читается."""
+    return re.sub(r'[^а-яa-z0-9]', '', str(s).lower())
+
+
 def _num(s):
     try:
         return float(str(s).replace(' ', '').replace('\u00a0', '').replace('₽', '').replace(',', '.'))
@@ -28,7 +35,7 @@ def _num(s):
 
 def read_params(w):
     """Читаем параметры: строка-подпись в A, значение в B. Что не нашли — умолчания."""
-    labels = {v: k for k, v in model.LABELS.items()}
+    labels = {_norm(v): k for k, v in model.LABELS.items()}
     out, fixed = {}, {}
     block = ''
     for row in w.get_all_values():
@@ -43,7 +50,7 @@ def read_params(w):
         if a.startswith('РЕЗУЛЬТАТЫ'):
             block = ''
             continue
-        key = labels.get(a)
+        key = labels.get(_norm(a))
         if key and block == 'p':
             v = _num(b)
             if v is not None:
@@ -99,8 +106,9 @@ def set_param(book, key, value):
     label = model.LABELS.get(key)
     if not label:
         return False
+    want = _norm(label)
     for i, r in enumerate(w.get_all_values(), 1):
-        if str(r[0]).strip() == label:
+        if _norm(r[0]) == want:
             w.update_cell(i, 2, value)
             return True
     return False
