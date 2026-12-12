@@ -91,3 +91,16 @@ def write(book, p):
     except Exception:
         pass
     return w
+
+
+def set_param(book, key, value):
+    """Записать параметр в лист «Модель» (по подписи в колонке A) — бот делает это кнопками из чата."""
+    w = _ws(book)
+    label = model.LABELS.get(key)
+    if not label:
+        return False
+    for i, r in enumerate(w.get_all_values(), 1):
+        if str(r[0]).strip() == label:
+            w.update_cell(i, 2, value)
+            return True
+    return False
