@@ -68,4 +68,21 @@ assert got['fixed'] == {'Аренда помещения': 16239, 'Аренда 
 p5 = model.params(got)
 assert p5['rate'] == 10500
 
+# 8. ЗП владельца и НДФЛ: на руки 87%, в фирме остаток
+p6 = model.params({'owner': 120000})
+r6 = model.calc(p6)
+assert r6['owner'] == 120000 and abs(r6['net_owner'] - 104400) < 1, r6['net_owner']
+assert abs(r6['left'] - (r6['profit'] - 120000)) < 1, r6['left']
+
+# 9. сколько рейсов нужно на 120 000: сходится — при этом числе прибыль ≈ 120 000
+need = model.for_owner(p6, 120000)
+p7 = model.params({**p6, 'trips': need, 'owner': 0})
+assert abs(model.calc(p7)['profit'] - 120000) < 1, model.calc(p7)['profit']
+
+# 10. таблица владельца: 120 000 → на руки 104 400
+tab = model.owner_table(model.params())
+row120 = [x for x in tab if x[0] == 120000][0]
+assert abs(row120[1] - 104400) < 1 and row120[2] > 0, row120
+assert 'на руки' in model.text(model.params({'owner': 120000}))
+
 print('ok: модель считает прибыль, безубыточность и сценарии')

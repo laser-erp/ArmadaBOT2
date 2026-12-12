@@ -13,6 +13,8 @@ DEFAULTS = {
     'price': 84.0,     # цена ДТ, ₽/л
     'salary_pct': 30.0,  # ЗП водителя, % от стоимости рейса (Евгений 11.12: «% от стоимости рейса»)
     'tax': 8.0,        # налог (АУСН), % с выручки
+    'owner': 0.0,      # ЗП владельца (руководителя), ₽/мес — фикс
+    'ndfl': 13.0,      # НДФЛ с выплаты владельцу, %
     'fixed': {'Аренда помещения': 16239, 'Аренда машины': 5000},
 }
 SCEN = (('плохой', 0.85), ('обычный', 1.0), ('хороший', 1.15))
@@ -24,6 +26,8 @@ LABELS = {
     'price': 'Цена ДТ, ₽/л',
     'salary_pct': 'ЗП водителя, % от выручки',
     'tax': 'Налог, % с выручки',
+    'owner': 'ЗП владельца, ₽/мес',
+    'ndfl': 'НДФЛ, %',
 }
 
 
@@ -65,6 +69,8 @@ def calc(p, k=1.0):
     tax = revenue * float(p['tax']) / 100.0
     profit = revenue - fuel - salary - fixed - tax
     per_trip = (revenue - fuel - salary - tax) / trips if trips else 0.0
+    owner = float(p.get('owner') or 0.0)
+    net_owner = owner * (1 - float(p.get('ndfl', 13.0)) / 100.0)
     breakeven = (fixed / per_trip) if per_trip > 0 else None
     return {
         'k': k, 'trips': trips, 'revenue': revenue, 'fuel': fuel, 'litres': litres,
@@ -72,7 +78,26 @@ def calc(p, k=1.0):
         'margin': (profit / revenue * 100.0) if revenue else 0.0,
         'breakeven': breakeven,
         'per_trip': per_trip,
+        'owner': owner, 'net_owner': net_owner, 'left': profit - owner,
     }
+
+
+def for_owner(p, amount):
+    """Сколько рейсов нужно, чтобы после всех расходов осталось amount (до НДФЛ)."""
+    q = dict(p)
+    q['owner'] = 0.0
+    per = calc(q)['per_trip']
+    return (sum(float(x) for x in p['fixed'].values()) + amount) / per if per > 0 else None
+
+
+def owner_table(p, amounts=(60000, 90000, 120000, 150000)):
+    """[(ЗП до НДФЛ, на руки, рейсов)] — чтобы видеть, сколько нужно на вашу зарплату."""
+    ndfl = float(p.get('ndfl', 13.0)) / 100.0
+    out = []
+    for a in amounts:
+        need = for_owner(p, a)
+        out.append((a, a * (1 - ndfl), need))
+    return out
 
 
 def scenarios(p):
@@ -103,5 +128,13 @@ def text(p, day=None):
     rows.append(f'🔹 На один рейс остаётся {money(base["per_trip"])} ₽ после топлива, ЗП и налога.')
     if base['profit'] < 0:
         rows.append('🔴 В обычном сценарии убыток — нужна либо ставка выше, либо больше рейсов.')
+    if base['owner']:
+        rows.append(f'👤 ЗП владельца: {money(base["owner"])} ₽ до НДФЛ → на руки {money(base["net_owner"])} ₽; '
+                    f'остаётся в фирме {money(base["left"])} ₽.')
+    rows.append('')
+    rows.append('ЗП владельца → сколько нужно рейсов:')
+    for a, net, need in owner_table(p):
+        rows.append(f'  {money(a):>8} ₽ (на руки {money(net):>8}) — ' +
+                    (f'{need:.1f} рейсов' if need else 'не покрывается'))
     rows.append('Параметры правятся на листе «Модель» — /model считает по ним заново.')
     return '\n'.join(rows)
