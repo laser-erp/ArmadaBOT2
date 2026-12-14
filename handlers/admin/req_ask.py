@@ -65,8 +65,11 @@ async def ask(query: CallbackQuery, state: FSMContext):
     m = InlineKeyboardMarkup(row_width=1)
     for i, o in enumerate(opts[:5]):
         m.add(InlineKeyboardButton(text=f'{o["to"]} — {o["why"]}'[:60], callback_data=f'rqto_{i}'))
+    # 14.12 (Евгений): почту заказчика можно указать прямо здесь — и сразу уйдёт запрос реквизитов
+    m.add(InlineKeyboardButton(text=('➕ Другая почта заказчика' if opts else '➕ Указать почту заказчика'),
+                               callback_data='ma_rq'))
     await query.message.answer('Куда написать — запросить реквизиты?' if opts else
-                               'Не знаю почту заказчика — напишите ему сами.', reply_markup=m if opts else None)
+                               'Не знаю почту заказчика. Укажите её — отправлю запрос реквизитов.', reply_markup=m)
 
 
 def send(inn, customer, o):

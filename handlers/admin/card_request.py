@@ -70,14 +70,14 @@ async def who(query: CallbackQuery, state: FSMContext):
     inn = query.data[len('kc_'):]
     from handlers.admin.order_docs import btn_text
     opts = await run(options, inn)
-    if not opts:
-        await query.message.answer('Не знаю почту этого заказчика — впишите её в лист «Заказчики» (столбец «Почта»).')
-        return
     await state.update_data(kc={'inn': inn, 'opts': opts})
     m = InlineKeyboardMarkup(row_width=1)
     for i, o in enumerate(opts[:5]):
         m.add(_btn(btn_text(o), f'kcto_{i}'))
-    await query.message.answer('Кому написать?', reply_markup=m)
+    # 14.12 (Евгений): почту можно указать прямо здесь — и сразу уйдёт запрос карточки предприятия
+    m.add(_btn(('➕ Другая почта заказчика' if opts else '➕ Указать почту заказчика'), 'ma_kc'))
+    await query.message.answer('Кому написать?' if opts else
+                               'Не знаю почту этого заказчика. Укажите её — запрошу карточку предприятия.', reply_markup=m)
 
 
 async def pick(query: CallbackQuery, state: FSMContext):

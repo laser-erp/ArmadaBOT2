@@ -64,9 +64,12 @@ async def ask(query: CallbackQuery, state: FSMContext):
     m = InlineKeyboardMarkup(row_width=1)
     for i, o in enumerate(opts[:5]):
         m.add(InlineKeyboardButton(text=btn_text(o), callback_data=f'pato_{i}'))
+    # 14.12 (Евгений): почту заказчика можно указать прямо здесь — и сразу уйдёт запрос почтового адреса
+    m.add(InlineKeyboardButton(text=('➕ Другая почта заказчика' if opts else '➕ Указать почту заказчика'),
+                               callback_data='ma_pa'))
     name = bank_store.client(inn).get('name') or 'заказчику'
     await query.message.answer(f'Кому написать — запросить почтовый адрес {name}?' if opts else
-                               'Не знаю почту заказчика — напишите ему сами.', reply_markup=m if opts else None)
+                               'Не знаю почту заказчика. Укажите её — отправлю запрос почтового адреса.', reply_markup=m)
 
 
 def send(inn, o):
