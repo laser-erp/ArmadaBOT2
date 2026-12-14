@@ -55,9 +55,12 @@ def parse(text, inn=''):
     m = re.search(r'(?i)ИНН\s*/\s*КПП\s*:?\s*\d{10}\s*/\s*(\d{9})', one) or re.search(r'(?i)КПП\s*:?\s*(\d{9})', one)
     if m:
         out['kpp'] = m.group(1)
+    m = re.search(r'(?i)ОГРН\w*\s*:?\s*(\d{13}|\d{15})(?!\d)', one)
+    if m:
+        out['ogrn'] = m.group(1)
     m = re.search(r'(?i)БИК\D{0,15}?(04\d{7})(?!\d)', one)
     bik = m.group(1) if m else ''
-    m = re.search(r'(?i)(?:к\s*/\s*с\w*|корр?\.?\s*сч\w*|корр\w*)\D{0,12}(301\d{17})', one)
+    m = re.search(r'(?i)(?:[кk]\s*/\s*[сc]\w*|корр?\.?\s*сч\w*|корр\w*)\D{0,12}(301\d{17})', one)
     if m:
         out['bankCorrAccount'] = m.group(1)
     rs = [x for x in re.findall(r'(?<!\d)(40[5-8]\d{17})(?!\d)', one) if x != OUR_RS]
@@ -70,8 +73,16 @@ def parse(text, inn=''):
         out.update({'bankCorrAccount': x for x in alone if re.fullmatch(r'301\d{17}', x)})
     if rs and bik:
         out['accountId'] = f'{rs[0]}/{bik}'
+    # 14.12 (карточка АртДекор): «р/с 40702810335260000113 в Филиал «Центральный» Банка ВТБ (ПАО) в г. Москве» — банк в этой же строке
+    mb = re.search(r'(?i)р\s*/\s*с\s*\d{20}\s+в\s+([^\n]+)', b)
+    if mb:
+        out['bankName'] = ' '.join(mb.group(1).split()).strip(' ,.:')[:160]
     lines = b.replace('Название банка:', '\n').splitlines()
     for i, line in enumerate(lines):  # строка с банком: «ФИЛИАЛ … АО "АЛЬФА-БАНК"»
+        if out.get('bankName'):
+            break
+        if re.search(r'(?i)Банка\s+России|Главном\s+управлении|ЦБ\s*РФ|расч[её]тно-кассов|301\d{17}', line):
+            continue
         if re.search(r'(?i)банк(?!овск)', line) and not re.search(r'(?i)БИК|ИНН|ОГРН|сч[её]т|р\s*/\s*с', line):
             if line.rstrip().endswith('-') and i + 1 < len(lines) and not re.search(r'\d', lines[i + 1]):
                 line = line.rstrip() + lines[i + 1].strip()  # 30.11: «…г. Санкт-» + «Петербург»
@@ -84,12 +95,15 @@ def parse(text, inn=''):
                 line = line.replace('»» ', '» ')
             out['bankName'] = ' '.join(line.split()).strip(' ,.:')[:160]
             break
-    m = re.search(r'(?is)(?:юр\w*\.?\s*(?:и\s*почтов\w*\s*)?адрес|юридический\s*адрес|адрес\s*регистрац\w*|'
+    m = re.search(r'(?is)(?:юр\w*\.?\s*(?:и\s+\w+\s+)?адрес|юридический\s*адрес|адрес\s*регистрац\w*|'
                   r'адрес\s*(?:места\s*)?(?:нахождения|местонахождения)|место\s*нахождения)\s*:?\s*(.+?)'
-                  r'(?=ИНН|ОГРН|КПП|БИК|ФИЛИАЛ|р\s*/\s*с|расч\w*|почт\w*\.?\s*адрес|фактич\w*|телефон|тел\.|e-?mail|банк|$)', b)
+                  r'(?=ИНН|ОГРН|КПП|БИК|ФИЛИАЛ|р\s*/\s*с|расч\w*|почт\w*\.?\s*адрес|фактич\w*|телефон|тел\b|тел\.|e-?mail|банк|$)', b)
     if m:
         addr = re.sub(r'^\([^)]*\)\s*', '', ' '.join(m.group(1).split()))  # «(указываем в счёт-фактуре…) 197350…»
-        out['legalAddress'] = addr.strip(' ,.')[:300]
+        addr = re.sub(r'\s*,\s*', ', ', addr).strip(' ,.')
+        addr = re.sub(r'\b(г|ул|д|лит|оф|пом|корп|стр|к)\.\s*', r'\1. ', addr)
+        addr = re.sub(r'\s+', ' ', addr)
+        out['legalAddress'] = addr[:300]
     out.update(_labeled(b))  # 9.12: строки таблицы карточки — главнее старого фирменного подвала («Карта партнёра» Метпром-Урала)
     return out
 
@@ -149,6 +163,11 @@ def contacts(text):
     """Почта и почтовый адрес (куда слать оригиналы) из карточки: {'email', 'post_address'}."""
     t = ' '.join(_join_digits(text or '').split())
     out = {}
+    m = re.search(r'(?i)тел\w*\.?\s*:?\s*(\+?[\d(][\d\s()\-]{8,18}\d)', t)
+    if m:
+        ph = ' '.join(m.group(1).split())
+        if not _co.get('phone').replace(' ', '')[-7:] in ph.replace(' ', ''):
+            out['phone'] = ph
     m = re.search(r'[\w.+-]+@[\w-]+\.[\w.-]+', t)
     if m and 'armada' not in m.group(0).lower():
         out['email'] = m.group(0).strip('.')
