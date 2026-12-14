@@ -1,7 +1,12 @@
 """14.12: карточка ООО «АртДекор» (PDF от dir@artdecor-spb.ru) разобралась не полностью — банком записалось
 «к/c … в Главном управлении Банка России…», потерялись к/с, юр. адрес, ОГРН и телефон. Парсер починен
 (utils/requisites.py); здесь записываем карточку целиком. Запускается один раз при обновлении бота."""
-from utils import bank_store, requisites
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT); os.chdir(ROOT)
+from utils import bank_store, requisites  # noqa: E402
 
 CARD = '''ООО "АртДекор"
 г.Санкт-Петербург, ул. Автобусная, 5, к.306
