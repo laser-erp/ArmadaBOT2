@@ -71,3 +71,47 @@ def lack_line(inn, customer=''):
     if not lack:
         return '🏦 Реквизиты заказчика: всё есть (счёт, акт, оригиналы).'
     return '⚠️ О заказчике не хватает: ' + ', '.join(lack) + ' — перешлите мне его карточку предприятия (или ✉️ Запросить реквизиты).'
+
+
+FNS_FIELDS = {'kpp': 'КПП', 'ogrn': 'ОГРН', 'legalAddress': 'юр. адрес'}
+
+
+def enrich(inn):
+    """Дозаполнить карточку заказчика из ФНС (та же функция, что «Загрузить» в АРМАДЕ): наименование, ОГРН, КПП,
+    юр. адрес. «руками не вносить все данные» (Евгений 14.12). → список того, что подтянули (для сообщения в чат)."""
+    if not inn:
+        return []
+    try:
+        from utils import bank_store, fns_lookup
+        c = bank_store.client(inn)
+        req = c.get('req', {}) or {}
+        need_name = not c.get('name')
+        need = {k: v for k, v in FNS_FIELDS.items() if not req.get(k)}
+        if not need_name and not need:
+            return []
+        p = fns_lookup.lookup(inn)
+        if not p:
+            return []
+        got, upd = [], {}
+        if need_name and p.get('name'):
+            upd['name'] = p['name']; got.append('наименование')
+        new_req = {}
+        for k in need:
+            val = p.get('address') if k == 'legalAddress' else p.get(k)
+            if val:
+                new_req[k] = val; got.append(FNS_FIELDS[k])
+        if new_req:
+            upd['req'] = {**req, **new_req}
+        if not upd:
+            return []
+        bank_store.save_client(inn, **upd)
+        if upd.get('name'):
+            try:
+                names = bank_store.load('names'); names[str(upd['name']).lower()] = str(inn); bank_store.save('names', names)
+            except Exception:
+                pass
+        return got
+    except Exception:
+        import logging
+        logging.exception('ФНС: не дозаполнили карточку %s', inn)
+        return []

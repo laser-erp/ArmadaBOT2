@@ -64,7 +64,7 @@ asyncio.run(ol.card_cmd(Msg(), None))
 text, m = OUT[-1]
 assert 'Заказ №17' in text and 'Ракета' in text and '№81 и акт' in text and '80204028171018' in text, text
 data = [b.callback_data for row in m.inline_keyboard for b in row]
-assert data[0] == 'odoc_17' and data[1].startswith('bkz_') and 'pl_17' in data and 'prn_17' in data, data
+assert 'conorder_17' in data and 'oed_17' in data and 'oeo_17' in data and 'pl_17' in data and data[-1] == 'orders_back', data
 from keyboard.key_admin import admin_menu  # noqa: E402
 assert 'orders_list' in [b.callback_data for row in admin_menu().inline_keyboard for b in row]
 print('OK')

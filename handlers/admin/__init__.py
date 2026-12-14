@@ -51,6 +51,7 @@ from handlers.admin.track_send import register_track_send
 from handlers.admin.drive_sync import register_drive_sync
 from handlers.admin.post_addr import register_post_addr
 from handlers.admin.req_ask import register_req_ask
+from handlers.admin.mail_add import register_mail_add  # 14.12: ➕ почта заказчика (запрос реквизитов/карточки)
 from handlers.admin.fuel_bank import register_fuel_bank
 from handlers.admin.call_list import register_call_list
 from handlers.admin.avito_week import register_avito_week
@@ -80,6 +81,7 @@ def register_admin(dp: Dispatcher):
     register_drive_sync(dp)  # 8.12: /drive — догрузить документы водителей на Диск
     register_post_addr(dp)  # 1.12: ✉️ запросить почтовый адрес для оригиналов
     register_req_ask(dp)  # 9.12: ✉️ запросить реквизиты (карточку) заказчика
+    register_mail_add(dp)  # 14.12: ➕ указать почту заказчика и сразу запросить реквизиты/карточку
     register_fuel_bank(dp)  # 9.12: сверка заправок с банком
     register_call_list(dp)  # 9.12: «📞 Кому позвонить»
     register_avito_week(dp)  # 9.12: 📊 /avito — Авито за неделю

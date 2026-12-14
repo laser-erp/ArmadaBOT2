@@ -65,6 +65,16 @@ def fake_fetch(last, d, box=None):
 
 
 mailbox.fetch_new = fake_fetch
+# 14.12: чтение почты идёт в отдельном процессе (mail_proc.fetch_new) — в тесте подменяем его тем же fake_fetch
+from utils import mail_proc
+
+
+async def fake_fetch_proc(box, last_uid, folder, timeout=120):
+    last, letters = fake_fetch(last_uid, folder, box)
+    return {'last': last, 'letters': letters}
+
+
+mail_proc.fetch_new = fake_fetch_proc
 
 
 class DB:

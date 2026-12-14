@@ -19,10 +19,10 @@ from utils import zayavka_queue as zq, bank_store  # noqa: E402
 
 zq.for_track = lambda t: ('z', {'mail_to': 'mgd@x.pro', 'fields': {'inn': '9713019667'}})
 bank_store.client = lambda inn: {'email': 'buh@raketa.ru'}
-bank_store.load = lambda name: {'1': {'to': 'ООО Ракета <mail.raketa@yandex.ru>', 'message_id': '<m1>', 'box': 'info@armada.sx',
+bank_store.load = lambda name: {'1': {'to': 'ООО Ракета <mail.raketa@raketa.ru>', 'message_id': '<m1>', 'box': 'info@armada.sx',
                                        'subject': 'Данные перевозчика'}, '2': {'to': 'info@armada.sx'}}
 opts = od.options(17)
-assert [o['to'] for o in opts] == ['mgd@x.pro', 'buh@raketa.ru', 'mail.raketa@yandex.ru'], opts
+assert [o['to'] for o in opts] == ['mgd@x.pro', 'buh@raketa.ru', 'mail.raketa@raketa.ru'], opts
 assert opts[2]['message_id'] == '<m1>'
 os.chdir(tempfile.mkdtemp())
 os.makedirs('files/17')
@@ -34,6 +34,6 @@ import utils  # noqa: E402
 utils.mailer = mailer
 box, n = od.send(17, opts[2])
 to, subject, body, att = sent[0][:4]
-assert to == 'mail.raketa@yandex.ru' and subject == 'Re: Данные перевозчика' and n == 1 and box == 'info'
+assert to == 'mail.raketa@raketa.ru' and subject == 'Re: Данные перевозчика' and n == 1 and box == 'info'
 assert att[0][0] == 'Заказ 17 — документ 1.jpg' and 'Оригиналы направим Почтой России' in body
 print('OK')

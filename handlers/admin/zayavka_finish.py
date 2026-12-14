@@ -17,6 +17,10 @@ async def finish(message: Message, state: FSMContext, db, zid, src, text, how, f
     bank_store.remember_name(fields.get('customer'), fields.get('inn'))
     from utils.zayavka_req import remember  # 30.11: реквизиты и почтовый адрес из заявки — в карточку заказчика
     await run(remember, text, fields)
+    from utils.zayavka_req import enrich as _fns_enrich  # 14.12: недостающее о заказчике — из ФНС (как «Загрузить» в АРМАДЕ)
+    got_fns = await run(_fns_enrich, fields.get('inn'))
+    if got_fns:
+        await message.answer('🏢 Из ФНС подтянул заказчику: ' + ', '.join(got_fns) + '.')
     fields['date'] = fields['date'].strftime('%d.%m.%Y') if fields.get('date') else ''
     from utils.zayavka_resend import digest
     meta = store.save(zid, src=src, src_hash=digest(src), how=how, text=text, fields=fields, extra=[])

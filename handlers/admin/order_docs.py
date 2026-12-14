@@ -44,6 +44,7 @@ def options(track_id):
     _, meta = zq.for_track(track_id)
     meta = meta or {}
     from utils.firm import firm_of, label as firm_label, clean as firm_clean  # 8.12: на кнопках — названия фирм; 11.12: разбор, сокращение, адрес если названия нет
+    from utils import clients_fill  # 11.12: дозаполнить карточку тем, что бот уже знает (нужен и внутри add — до первого вызова)
     own = re.sub(r'\s+', ' ', str((meta.get('fields') or {}).get('name') or '')).strip()[:80]
     if not own:  # 11.12 (Евгений: «пусть бот посмотрит названия в заказах»): в карточке пусто — берём из заказа
         try:
@@ -55,7 +56,6 @@ def options(track_id):
         box=meta.get('mail_box', ''), subject=meta.get('mail_subject', ''))
     add(meta.get('mail_to'), 'адрес из заявки')
     inn = meta.get('fields', {}).get('inn')
-    from utils import clients_fill  # 11.12: дозаполнить карточку тем, что бот уже знает
     try:
         mail = re.sub(r'.*<([^>]+)>.*', r'\1', str(meta.get('mail_reply_to') or '')).strip()
         clients_fill.fill(inn, name=own or clients_fill.name_for(mail), email=mail)
