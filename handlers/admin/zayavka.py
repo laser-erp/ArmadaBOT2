@@ -138,6 +138,8 @@ async def ask_rider(message: Message, meta, db, zid=None):
     __import__('handlers.admin.req_ask').admin.req_ask.add(markup, zid, meta.get('fields', {}).get('inn'), meta.get('fields', {}).get('customer'))  # 9.12: ✉️ реквизиты
     from handlers.admin import mail_add as _mail_add  # 14.12: ➕ почта заказчика (чтобы «Запросить реквизиты» работал)
     _mail_add.add(markup, meta.get('fields', {}).get('inn'))
+    from handlers.admin import contract_send as _contract_send  # 14.12: 📄 отправить договор на согласование
+    _contract_send.add(markup, meta.get('fields', {}).get('inn'))
     from middlewares.zv_tag import tag  # 1.12: старая карточка работает и после ЕТО/новых заявок
     await message.answer(summary(meta) + '\n\nКому отправить?', reply_markup=tag(markup, zid))
 
