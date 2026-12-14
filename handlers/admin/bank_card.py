@@ -5,7 +5,7 @@ import re
 
 from utils import bank_store, requisites
 
-NAMES = {'kpp': 'КПП', 'accountId': 'р/с и БИК', 'bankCorrAccount': 'к/с', 'bankName': 'банк', 'legalAddress': 'юр. адрес'}
+NAMES = {'kpp': 'КПП', 'ogrn': 'ОГРН', 'accountId': 'р/с и БИК', 'bankCorrAccount': 'к/с', 'bankName': 'банк', 'legalAddress': 'юр. адрес'}
 
 
 async def try_card(message, text, fields, sender=''):
@@ -41,6 +41,7 @@ async def try_card(message, text, fields, sender=''):
     got = ', '.join(NAMES[k] for k in NAMES if req.get(k))
     lack = requisites.missing(req, 'ip' if len(inn) == 12 else 'company')
     more = ''.join([f'\nПочта для документов: {extra["email"]}' if extra.get('email') else '',
+                    f'\nТелефон: {extra["phone"]}' if extra.get('phone') else '',
                     f'\nОригиналы — по адресу: {extra["post_address"]}' if extra.get('post_address') else ''])
     await message.answer(f'🏢 {kind}: {name or "заказчик"} (ИНН {inn}) — записал реквизиты: {got}.'
                          + (f'\nНе нашёл: {", ".join(lack)}.' if lack else '') + more + '\nОни пойдут в счёт и акт.')
