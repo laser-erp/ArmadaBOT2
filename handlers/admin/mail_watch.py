@@ -116,8 +116,24 @@ async def _check_box(bot, box):
     user = box[1]
     all_st = bank_store.load('mail')
     st = all_st.get(user, {})
+    from utils import mail_proc
     try:
-        last, letters = await run(mailbox.fetch_new, st.get('last_uid'), DIR, box)
+        # 14.12: чтение и разбор письма — в отдельном процессе с таймаутом: «плохое» письмо больше не вешает бота
+        res = await mail_proc.fetch_new(box, st.get('last_uid'), DIR, timeout=120)
+        if res.get('timeout'):
+            stuck = res.get('stuck_uid')
+            if stuck is not None:
+                all_st[user] = {**st, 'last_uid': stuck, 'fails': 0}
+                bank_store.save('mail', all_st)
+                logging.error('Почта: письмо uid %s не разобралось за 2 мин — пропустил', stuck)
+                await _Admins(bot).answer(
+                    f'📧 Письмо из почты {user} (uid {stuck}) не разобралось за 2 минуты — пропустил его, '
+                    'чтобы бот не завис. Откройте ящик и посмотрите вручную.')
+                return
+            raise TimeoutError('mail fetch timeout')
+        if res.get('error'):
+            raise RuntimeError(res['error'])
+        last, letters = res['last'], res['letters']
     except Exception as e:
         fails = st.get('fails', 0) + 1  # 1.12: сервер почты ночью/утром иногда не отвечает 1–2 раза — это не повод писать
         if isinstance(e, (TimeoutError, OSError)) and fails < 4:

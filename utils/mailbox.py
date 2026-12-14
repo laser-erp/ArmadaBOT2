@@ -122,8 +122,9 @@ def _full_text(m):
     return '\n'.join(out)
 
 
-def fetch_new(last_uid, folder_dir, box_settings=None):
-    """(новый last_uid, [{uid, from, subject, files:[(имя, путь)]}]). last_uid None — первый раз: только запомнить."""
+def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
+    """(новый last_uid, [{uid, from, subject, files:[(имя, путь)]}]). last_uid None — первый раз: только запомнить.
+    on_uid(uid) — вызывается перед разбором каждого письма (14.12: по нему видно, на каком письме завис разбор)."""
     box = _connect(box_settings)
     try:
         box.select('INBOX', readonly=True)
@@ -135,6 +136,8 @@ def fetch_new(last_uid, folder_dir, box_settings=None):
             return max(uids), []
         out = []
         for uid in [u for u in uids if u > last_uid][:20]:
+            if on_uid is not None:
+                on_uid(uid)
             _, msg = box.uid('fetch', str(uid), '(BODY.PEEK[])')
             m = email.message_from_bytes(msg[0][1])
             files = []
