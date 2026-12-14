@@ -103,9 +103,12 @@ def body_text(m):
         lines.append(line)
     out = '\n'.join(lines)
     # 7.12 (Авито: «@media only screen{html{min-height…}}» в чате) — CSS в тексте письма убираем
+    # 14.12 (uid 281 «Крафт-Пакеты…»): прежние regex с вложенными квантификаторами уходили в
+    # катастрофический бэктрекинг, держали GIL и вешали весь бот на 100% CPU. Заменено на линейные.
     for _ in range(3):
-        out = re.sub(r'@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}', ' ', out)
-    out = re.sub(r'(?:[.#]?[A-Za-z0-9_\-]+(?:[ .#>:,\-]+[A-Za-z0-9_\-]+)*\s*\{[^{}]*:[^{}]*\}\s*)+', ' ', out)
+        out = re.sub(r'@media[^{]{0,500}\{', ' ', out)
+    out = re.sub(r'\{[^{}]*:[^{}]*\}', ' ', out)
+    out = re.sub(r'[.#][A-Za-z_][A-Za-z0-9_\-]{1,}\s*(?=[{,])', ' ', out)
     return re.sub(r'\n{3,}', '\n\n', re.sub(r'[ \t]{2,}', ' ', out)).strip()[:1500]
 
 
