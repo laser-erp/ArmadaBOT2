@@ -47,6 +47,10 @@ def register_all_middlewares(dp):
 
 async def main():
     logging.basicConfig(level=logging.INFO)
+    from utils import single_instance  # 15.12: один экземпляр (watchdog + обновление = TerminatedByOtherGetUpdates)
+    if not single_instance.acquire():
+        logging.warning('Другой экземпляр бота уже работает — выхожу (обновление/watchdog).')
+        return
     from utils.learn_log import install  # 30.11: ошибки → лист «Бот: журнал» (Claude читает и доучивает)
     install()
     logging.info("Starting Bot")
