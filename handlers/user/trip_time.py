@@ -83,10 +83,13 @@ async def press(query: CallbackQuery, state: FSMContext, db: AsyncSession):
             return
         if uf.shift(ref, key, minutes) is None:
             return
+        # 15.12 (Евгений): изменённое время должно быть ВИДНО — новым сообщением (в MAX правка старого
+        # сообщения не всегда заметна), а старое сообщение оставляем без кнопок с новым временем.
         try:
-            await query.message.edit_text(text(ref, which), reply_markup=markup(ref, which))
+            await query.message.edit_text(text(ref, which), reply_markup=None)
         except Exception:
-            await query.message.answer(text(ref, which), reply_markup=markup(ref, which))
+            pass
+        await query.message.answer(text(ref, which), reply_markup=markup(ref, which))
         await _notify_correction(query.bot, db, ref, which)
         return
     # загрузка / окончание работы — как раньше (utils/trip_times)
@@ -97,10 +100,13 @@ async def press(query: CallbackQuery, state: FSMContext, db: AsyncSession):
             pass
         return
     tt.shift(ref, which, int(d))
+    # 15.12 (Евгений): после −15/+15/−30/+30 показываем изменённое время новым сообщением
+    # (в MAX правка старого сообщения не всегда отображается); старое — с новым временем, без кнопок.
     try:
-        await query.message.edit_text(text(ref, which), reply_markup=markup(ref, which))
+        await query.message.edit_text(text(ref, which), reply_markup=None)
     except Exception:
-        await query.message.answer(text(ref, which), reply_markup=markup(ref, which))
+        pass
+    await query.message.answer(text(ref, which), reply_markup=markup(ref, which))
 
 
 async def edit_time(message: Message, state: FSMContext, db: AsyncSession):
