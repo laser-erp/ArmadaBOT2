@@ -188,8 +188,7 @@ async def evening_job(bot):
         names = ', '.join((n or 'водитель') for _, n in waiting)
         for uid, _ in waiting:
             try:
-                await bot.send_message(uid, '⏰ Смена не закрыта — закройте смену, и я пришлю итог дня '
-                                            'с полным пробегом (сейчас возврат на стоянку ещё не введён).')
+                await bot.send_message(uid, '⏰ Смена не закрыта — закройте смену.')  # 15.12 (Евгений): коротко, без «пришлю итог»
             except Exception:
                 logging.exception('Итог дня: напоминание водителю')
         for a in config.admin:

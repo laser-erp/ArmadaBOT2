@@ -52,7 +52,8 @@ assert CALLS == [] and SENT == [], (CALLS, SENT)
 dv.active_riders = none_busy
 asyncio.run(dv.evening_job(Bot()))
 assert CALLS == [], CALLS
-assert any(u == '1' and 'Смена не закрыта — закройте смену' in t for u, t in SENT), SENT
+_drv = [t for u, t in SENT if u == '1']
+assert _drv and _drv[0].strip() == '⏰ Смена не закрыта — закройте смену.', _drv  # 15.12: без «пришлю итог»
 assert any(u == 777 and 'смена не закрыта' in t for u, t in SENT), SENT
 
 # 2. 20:30, смены закрыты → отчёт шлём
