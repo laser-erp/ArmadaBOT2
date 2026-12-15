@@ -6,6 +6,10 @@ B=/root/armada-bot
 cd "$B" || exit 1
 exec 9>/tmp/armadabot-watchdog.lock
 flock -n 9 || exit 0
+# 15.12: идёт самообновление (держит /tmp/armada-bot-update.lock) — не стартуем бота, иначе два экземпляра
+# разом (Telegram: TerminatedByOtherGetUpdates) и обновление откатывается. См. utils/single_instance.py.
+exec 8>/tmp/armada-bot-update.lock
+flock -n 8 || exit 0
 
 LOG=$B/bot.log
 MAX_IDLE_MIN=${MAX_IDLE_MIN:-2}
