@@ -9,6 +9,13 @@ import types
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+# как в test_loading_guard: без config.py в репозитории — заглушка конфига; gspread в тесте не нужен
+cfg = types.ModuleType('config')
+cfg.__dict__.update(admin=[], token='', GS_table='', GS_macros='', TOCHKA_JWT='x')
+sys.modules['config'] = cfg
+import gspread  # noqa: E402
+gspread.service_account = lambda **kw: types.SimpleNamespace(open_by_url=lambda u: None)
+
 from handlers.user import wait_hint as wh  # noqa: E402
 
 
