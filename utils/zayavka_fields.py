@@ -173,6 +173,22 @@ def parse(text):
         when = next((d for d in map(_date, lines[i_load:i_load + 12]) if d), None)
     when = tbl.sane(when, lines) or tbl.request_date(lines)
     t = TIME.search(DATE.sub(' ', start_line)) if start_line else None  # 1.12: «01.12.2026\\…\\12:00» — не «01:12»
+    # 15.12 (ЭЗЗ Точки, АртДекор №2): в бланке «15.12.2026 13:00» стоит ПЕРЕД подписью «(дата и время на погрузку)»,
+    # а старые правила брали «Дату подписания 14.12.2026 13:26 UTC» → заявка считалась вчерашней и маршрут
+    # из заявки не подставлялся. Берём дату/время рядом с подписью «дата и время на погрузку».
+    _pog = next((i for i, l in enumerate(raw) if re.search(r'дата\s+и\s+время\s+на\s+погрузк', l, re.I)), -1)
+    if _pog >= 0:
+        _cand = []
+        for _i in range(max(0, _pog - 3), min(len(raw), _pog + 2)):
+            _m = DATE.search(raw[_i])
+            if _m:
+                _cand.append((_i, raw[_i], _m))
+        if _cand:
+            _i, _l, _m = _cand[-1]
+            when = _date(_l)
+            _t = TIME.search(_l[_m.end():]) or TIME.search(_l)
+            if _t:
+                t = _t
     if not t and t_tbl:
         t = TIME.search(t_tbl)
     if not t and when:  # время — в строке, где нашли дату, после самой даты (АТП-15: «25/11/2026 14-00»)
