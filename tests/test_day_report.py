@@ -68,7 +68,7 @@ assert len(CALLS) == 1, CALLS
 import utils.day_stats as ds  # noqa: E402
 
 
-async def fake_report(day):
+def fake_report(day):  # run() выполняет функцию в пуле — она должна быть обычной, не async
     return '📊 День: заказов 1, пробег 53 км.'
 
 
