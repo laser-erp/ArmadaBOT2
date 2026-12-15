@@ -41,6 +41,17 @@ class Query:
         self.bot = None
 
 
+class _Proxy:
+    def __init__(self, st):
+        self._st = st
+
+    async def __aenter__(self):
+        return self._st._data
+
+    async def __aexit__(self, *a):
+        return False
+
+
 class State:
     def __init__(self, st=None, data=None):
         self._st, self._data = st, data or {}
@@ -50,6 +61,9 @@ class State:
 
     async def get_data(self):
         return dict(self._data)
+
+    def proxy(self):
+        return _Proxy(self)
 
 
 async def fake_menu(uid, db):
@@ -92,4 +106,34 @@ t2 = q2.message.sent[0][0]
 assert 'Жду цифру одометра' in t2 and 'М277НО198' in t2, t2
 assert called['create'] == 0
 
-print('ok: повторное «На загрузке» не создаёт второй заказ и не спрашивает одометр заново')
+# 3. 15.12: одометр уже введён (ждём маршрут), а заявка есть → «На загрузке» берёт маршрут из заявки и создаёт заказ
+import handlers.user.zayavka_link as zlink  # noqa: E402
+import handlers.user.order_save as osave  # noqa: E402
+zlink.current_for = lambda uid: ('20261214-182824-250', 'Юнтолово, Автобусная 5 → Металлострой, 5к48')
+saved = {}
+
+
+async def fake_save(message, state, db, route):
+    saved['route'] = route
+    saved['zv'] = (await state.get_data()).get('order_zv')
+
+
+osave.save_order = fake_save
+q3 = Query()
+asyncio.run(start.loading(q3, State('mileage_to_track', {'car_number': 'М277НО198', 'mileage': '285367', 'count': '1'}),
+                           DB([Track(23, 'payment')])))
+t3 = q3.message.sent[0][0]
+assert 'Маршрут из заявки' in t3 and 'Металлострой' in t3, t3
+assert saved.get('zv') == '20261214-182824-250' and 'Металлострой' in saved.get('route', ''), saved
+# 4. то же, но заявки нет → напоминаем ввести маршрут, одометр заново не спрашиваем
+zlink.current_for = lambda uid: (None, None)
+saved.clear()
+q4 = Query()
+asyncio.run(start.loading(q4, State('mileage_to_track', {'car_number': 'М277НО198', 'mileage': '285367', 'count': '1'}),
+                           DB([Track(23, 'payment')])))
+t4 = q4.message.sent[0][0]
+assert 'Введите маршрут' in t4 and 'одометр' not in t4.lower(), t4
+assert not saved, saved
+
+print('ok: повторное «На загрузке» не создаёт второй заказ и не спрашивает одометр заново; '
+      'из шага «введите маршрут» — подставляет маршрут из заявки (или напоминает ввести)')

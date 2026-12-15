@@ -79,8 +79,25 @@ async def loading(query: CallbackQuery, state: FSMContext, db: AsyncSession):
                                    reply_markup=markup)
         return
     data = await state.get_data()
-    if await state.get_state() == 'wait_mileage_order' and data.get('car_number'):
+    st = await state.get_state()
+    if st == 'wait_mileage_order' and data.get('car_number'):
         await query.message.answer(f'Жду цифру одометра на погрузке, например 285096. Машина {data["car_number"]}.')
+        return
+    # 15.12 (Евгений: «нажал На загрузке и ничего»): кнопка «На загрузке» из старого сообщения должна
+    # работать из любого шага. Если одометр уже введён (ждём маршрут) — не спрашиваем его заново:
+    # есть заявка → берём маршрут из неё и создаём заказ; нет — просто напоминаем ввести маршрут.
+    if st == 'mileage_to_track' and data.get('mileage') and data.get('count'):
+        from handlers.user.zayavka_link import current_for
+        zv, route = current_for(query.from_user.id)
+        if zv:
+            async with state.proxy() as d:
+                d['order_zv'] = zv
+            await query.message.answer(f'Рейс №{data["count"]} за сегодня. Маршрут из заявки: {route}')
+            from handlers.user.order_save import save_order
+            await save_order(query.message, state, db, route)
+            return
+        await query.message.answer(f'Рейс №{data["count"]} за сегодня. Введите маршрут (например: '
+                                   f'Юнтолово, Автобусная 5 — Металлострой, 5к48)')
         return
     from handlers.user.new_order import create_order
     rider = await get_rider_by_user_id(db, query.from_user.id)
@@ -113,8 +130,10 @@ async def wait_message(message: Message, db: AsyncSession, state: FSMContext):
 
 def register_user_start(dp: Dispatcher):
     dp.register_message_handler(user_start, commands=["start"], state="*")
-    dp.register_callback_query_handler(departed, lambda call: call.data == "departed")
-    dp.register_callback_query_handler(loading, lambda call: call.data == "loading")
+    # 15.12: «Выехал»/«На загрузке»/«Помощь» — из любого шага (state='*'), иначе в середине ввода
+    # (одометр/маршрут/время) нажатие кнопки из старого сообщения молча игнорировалось.
+    dp.register_callback_query_handler(departed, lambda call: call.data == "departed", state='*')
+    dp.register_callback_query_handler(loading, lambda call: call.data == "loading", state='*')
     from handlers.user.loaded import register_loaded  # 1.12: «📦 Загрузился» → адрес выгрузки
     register_loaded(dp)
     from handlers.user.trip_time import register_trip_time  # 7.12: время прибытия/окончания — подтвердить
@@ -123,7 +142,7 @@ def register_user_start(dp: Dispatcher):
     register_unload(dp)
     from handlers.user.no_docs import register_no_docs  # 2.12: «🚫 Документы на погрузке не дали»
     register_no_docs(dp)
-    dp.register_callback_query_handler(help, lambda call: call.data == "help")
-    dp.register_callback_query_handler(callback, lambda call: call.data == "callback")
+    dp.register_callback_query_handler(help, lambda call: call.data == "help", state='*')
+    dp.register_callback_query_handler(callback, lambda call: call.data == "callback", state='*')
     dp.register_message_handler(wait_message, state="wait_message")
-    dp.register_callback_query_handler(back_menu_callback, lambda call: call.data == "back_menu")
+    dp.register_callback_query_handler(back_menu_callback, lambda call: call.data == "back_menu", state='*')
