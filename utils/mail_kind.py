@@ -170,13 +170,21 @@ async def handle(admins, letter):
         from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
         markup = InlineKeyboardMarkup().add(InlineKeyboardButton(text='💸 Внести в расходы', callback_data='expense_start'))
     await admins.answer(text_for(letter, info) + extra, **({'reply_markup': markup} if markup else {}))
-    if info['kind'] == 'docs' and getattr(admins, 'bot', None):  # документы — сами файлы в чат
+    # 15.12 (Евгений: «счета... типа прикреплены к сообщению бота, не могу открыть/переслать»): в тексте
+    # счёта было «📎 файл», но сам файл не отправлялся (и удалялся после разбора). Теперь счета и чеки
+    # присылаются файлами, как документы — можно открыть и переслать.
+    if info['kind'] in ('docs', 'bill', 'receipt') and getattr(admins, 'bot', None):
         import config
         from aiogram.types import InputFile
         for name, path in letter.get('files') or []:
+            caption = ''
+            if info['kind'] == 'bill':
+                caption = f'🧾 {info.get("who") or "Счёт"}' + (f': {info["sum"]} ₽' if info.get('sum') else '') + f' — {name}'
+            elif info['kind'] == 'receipt':
+                caption = f'🧾 Чек — {name}'
             for a in config.admin:
                 try:
-                    await admins.bot.send_document(a, InputFile(path, filename=name))
+                    await admins.bot.send_document(a, InputFile(path, filename=name), caption=caption)
                 except Exception:
                     logging.exception('Почта: документ %s в чат', name)
     return True
