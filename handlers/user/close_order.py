@@ -19,9 +19,12 @@ from gs.gs import track_edit, write_old_price_oil, write_oil_price, write_mileag
 from gs.eto_fuel import add_refuel_liters
 
 
-async def answer_track(query: CallbackQuery, state: FSMContext):
+async def answer_track(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     """Выбран заказ в «Закрыть заказ» → продолжаю рейс или заканчиваю."""
     track_id = query.data.split("_")[2]
+    from handlers.user import unload_guard as unload  # 15.12: «Закрыть заказ» — только после шагов выгрузки
+    if await unload.block_close(query, db, state, track_id=track_id):
+        return
     await state.finish()
     await query.message.answer('Продолжаете рейс или заканчиваете заказ?', reply_markup=continue_or_close(track_id))
 
@@ -45,9 +48,12 @@ async def edit_track(message: Message, state: FSMContext, db: AsyncSession):
     await message.answer('Маршрут дописан, заказ продолжается. Когда закончите — «Закрыть заказ».', reply_markup=markup)
 
 
-async def oil_refil(query: CallbackQuery):
+async def oil_refil(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     """«Заканчиваю заказ» → были ли на заправке."""
     track_id = query.data.split('_')[2]
+    from handlers.user import unload_guard as unload  # 15.12: раньше шагов выгрузки не закрываем
+    if await unload.block_close(query, db, state, track_id=track_id):
+        return
     await query.message.answer('Заправляли машину?', reply_markup=yes_or_no(track_id))
 
 
@@ -55,6 +61,9 @@ async def oil_price(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     info = query.data.split('_')
     choose = info[0]
     track_id = info[1]
+    from handlers.user import unload_guard as unload  # 15.12: «Заправляли?» из старого сообщения — без шагов выгрузки не идём дальше
+    if await unload.block_close(query, db, state, track_id=track_id):
+        return
     async with state.proxy() as data:
         data['track_id'] = track_id
     try:  # 25.11 (Евгений): после «Нет» казалось, что бот завис — показываем ответ на кнопке сразу

@@ -99,7 +99,13 @@ def card_text(track, who):
             rows.append(f'Логист: {c}')
     except Exception:
         pass
-    return '\n'.join(rows + trip_state.lines(st, doc, let))  # 2.12: наличные, трек с чека
+    tail = trip_state.lines(st, doc, let)  # 2.12: наличные, трек с чека
+    try:  # 15.12: факт разгрузки (для ЭТрН) — прибытие, постановка, убытие, состояние груза, замечания
+        from utils import unload_text as ut
+        tail.append(ut.admin_block(track.id))
+    except Exception:
+        pass
+    return '\n'.join(rows + tail)
 
 
 def client_key(tid):
@@ -146,6 +152,12 @@ def keys(track, key, doc, st, zid, signed, trk='', trk_sent=False, paper='', cha
 
     if doc.get('bill') and not st['paid']:  # 11.12: проверить оплату, не выходя из карточки
         m.row(_btn('💳 Проверить оплату', 'bk_check'))
+    try:  # 15.12: факт разгрузки полностью (замечания не обрезаны) — отдельным экраном
+        from utils import unload_facts as uf
+        if uf.has_facts(track.id):
+            m.row(_btn('🚚 Факт разгрузки', f'urf_{track.id}'))
+    except Exception:
+        pass
     m.row(_btn('🖨 Печать пакетом', f'prn_{track.id}'), _btn('📮 Письмо с оригиналами', f'pl_{track.id}'))
     m.row(_btn('📝 Изменить заказ', f'update_track_{track.id}'))
     from handlers.admin.orders_ahead import BACK

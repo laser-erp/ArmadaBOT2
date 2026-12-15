@@ -11,13 +11,14 @@ from utils import trip_status
 
 
 def unload_text(fields, track_route=''):
+    hint = 'Когда приедете на выгрузку — нажмите «🚚 Прибыл на выгрузку».'  # 15.12: дальше шаги разгрузки
     if fields.get('unload'):
         lines = ['📦 Загрузились — едем на выгрузку:', f'🏁 Выгрузка: {fields["unload"]}']
         if fields.get('unload_contact'):
             lines.append(f'📞 Контакт на выгрузке: {fields["unload_contact"]}')
-        return '\n'.join(lines)
+        return '\n'.join(lines) + '\n' + hint
     return '📦 Загрузились.' + (f' Маршрут заказа: {track_route}' if track_route else '') + \
-        '\nАдреса выгрузки в заявке нет — уточните у диспетчера.'
+        '\nАдреса выгрузки в заявке нет — уточните у диспетчера.\n' + hint
 
 
 def _words(text):
@@ -94,14 +95,22 @@ async def order_info(query: CallbackQuery, db: AsyncSession):
 async def loaded(query: CallbackQuery, db: AsyncSession):
     from utils.db_query import get_rider_by_user_id
     from utils.service import choose_menu
+    from utils import unload_facts as uf, unload_text as ut
     uid = query.from_user.id
     track = await _track(db, uid)
+    if track and uf.started(track.id):  # 15.12: шаги выгрузки уже идут — не начинаем заново, подсказываем следующий
+        await query.message.answer(ut.repeat_text('loaded', uf.next_step(track.id)),
+                                   reply_markup=await choose_menu(uid, db))
+        return
     fields = await order_fields(uid, track)
+    was_loaded = trip_status.get(uid) == 'loaded'  # повтор до прибытия — админов второй раз не дёргаем
     trip_status.set_loaded(uid)
     markup = await choose_menu(uid, db)
     from handlers.user.no_docs import BTN  # 2.12: на погрузке документы не дали — фото и письмо заказчику
     markup.inline_keyboard.insert(0, [BTN])
     await query.message.answer(unload_text(fields, track.track if track else ''), reply_markup=markup)
+    if was_loaded:
+        return
     rider = await get_rider_by_user_id(db, uid)
     name = rider.username if rider else 'Водитель'
     for admin in config.admin:

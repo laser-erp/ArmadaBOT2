@@ -164,7 +164,7 @@ async def _apply_fact(message, state, db, bot, liters):
 async def smena_cmd(message: Message, state: FSMContext):
     """3.12 (Евгений: вчерашняя смена не закрыта, нечаянно нажал «Выехал» — кнопки «Закрыть смену» нет) — /smena."""
     await state.reset_state(with_data=False)
-    if trip_status.get(message.from_user.id) in ('loading', 'loaded'):
+    if trip_status.busy(message.from_user.id):  # 15.12: и шаги выгрузки — заказ ещё идёт
         await message.answer('Идёт заказ — сначала закройте его, потом смену.')
         return
     await message.answer('Закрыть смену? Пробег до стоянки запишется в последний заказ.', reply_markup=close_shift_yes_or_no())
