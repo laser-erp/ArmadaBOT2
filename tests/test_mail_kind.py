@@ -61,3 +61,27 @@ for bad in ('noreply@spb-rent.info', 'tools@avito.ru', 'eruz@zakupki.gov.ru', 'n
 for good in ('k79812039101@yandex.ru', 'mail.raketa@yandex.ru', 'manager02@veterexpress.com', 'm.skudina@altlines.ru', 'evg_nav@mail.ru'):
     assert not mk.is_system(good), good
 print('OK is_system')
+
+# 15.12 (Евгений): счёт приходит с «📎 файл» — файл должен реально прийти в чат (открыть/переслать)
+class _DocBot:
+    def __init__(self):
+        self.docs = []
+
+    async def send_document(self, chat_id, doc, caption=''):
+        self.docs.append((chat_id, getattr(doc, 'filename', ''), caption))
+
+
+_fd, _pdf = tempfile.mkstemp(suffix='.pdf')
+os.close(_fd)
+with open(_pdf, 'wb') as _f:
+    _f.write(b'%PDF-1.4 test invoice')
+adm_docs = Adm()
+adm_docs.bot = _DocBot()
+bill_with_file = dict(gsi)
+bill_with_file['files'] = [('Счёт 4208.pdf', _pdf)]
+SENT.clear()
+assert asyncio.run(mk.handle(adm_docs, bill_with_file)), 'счёт должен обрабатываться'
+assert adm_docs.bot.docs, 'файл счёта должен уйти в чат'
+chat_id, fname, cap = adm_docs.bot.docs[0]
+assert chat_id == 1 and fname == 'Счёт 4208.pdf' and 'Счёт' in cap and '16 239,42' in cap, adm_docs.bot.docs
+print('OK счёт с файлом: файл отправлен в чат')
