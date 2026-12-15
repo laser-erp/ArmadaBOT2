@@ -1,5 +1,15 @@
 """📊 /den — итог дня: заказы, выручка, пробег, ₽ за км и недозаработали ли. /den 11.12 — за конкретный день.
-Плюс каждый вечер в 20:30 бот сам присылает итог дня (как и просил Евгений 12.12)."""
+Плюс каждый вечер в 20:30 бот сам присылает итог дня (как и просил Евгений 12.12).
+
+15.12 (Евгений: «если смена не закрыта, то зачем такой отчёт?»): пробег «до стоянки» (L) вводится при
+закрытии смены. Пока смена открыта — итог неполный (в вечерней сводке 15.12 вышло 53 км = подача 7 + по
+заказу 46, а возврат 61 км добавился только в 22:17). Теперь:
+- 20:30 — отчёт только если все смены закрыты; иначе водителю напоминание «закройте смену», админу — «итог
+  пришлю после закрытия»;
+- сразу после закрытия смены (finish_close_shift) — присылаем итог (один раз за день, метка в bank_store);
+- /den вручную, пока смена открыта, — с предупреждением, что пробег без возврата и итог неполный;
+- в отчёте — разбивка км: подача + по заказу + до стоянки.
+"""
 import datetime
 import logging
 
@@ -29,6 +39,26 @@ def _day(arg=''):
     return None
 
 
+async def open_riders(db=None, bot=None):
+    """Водители с открытой сменой: [(user_id, имя)] — пока смена не закрыта, возврат на стоянку не введён."""
+    from sqlalchemy import select
+    from models.tables import Rider
+    q = select(Rider.user_id, Rider.username).where(Rider.status == True)  # noqa: E712
+    if db is not None:
+        rows = (await db.execute(q)).all()
+        return [(r[0], r[1] or 'водитель') for r in rows]
+    sf = None
+    try:
+        sf = bot.get('session_factory') if hasattr(bot, 'get') else getattr(bot, 'session_factory', None)
+    except Exception:
+        sf = None
+    if not sf:
+        return []
+    async with sf() as s:
+        rows = (await s.execute(q)).all()
+        return [(r[0], r[1] or 'водитель') for r in rows]
+
+
 def report(day):
     """Текст отчёта за день (читает «Основную таблицу»)."""
     from gs.gs import _book
@@ -36,6 +66,61 @@ def report(day):
     rows = _book().worksheet('Основная таблица 2023').get_all_values()
     orders = day_stats.day_orders(rows, day)
     return day_stats.text(day, orders)
+
+
+def _sent_mark():
+    from utils import bank_store
+    try:
+        return (bank_store.load('day_report') or {}).get('date') or ''
+    except Exception:
+        return ''
+
+
+def _mark_sent(day):
+    from utils import bank_store
+    try:
+        bank_store.save('day_report', {'date': day.isoformat()})
+    except Exception:
+        logging.exception('Итог дня: метка отправки')
+
+
+async def send_report(bot, day=None):
+    """Прислать итог дня админам (один раз за день). → True, если отправили."""
+    day = day or datetime.date.today()
+    if _sent_mark() == day.isoformat():
+        return False
+    try:
+        text = await run(report, day)
+    except Exception as e:
+        logging.exception('Итог дня')
+        for a in config.admin:
+            try:
+                await bot.send_message(a, f'Не смог посчитать итог дня: {type(e).__name__} {str(e)[:150]}')
+            except Exception:
+                pass
+        return False
+    if 'заказов нет' in text:
+        return False
+    for a in config.admin:
+        try:
+            await bot.send_message(a, text)
+        except Exception:
+            logging.exception('Итог дня: отправка')
+    _mark_sent(day)
+    return True
+
+
+async def finish_shift_report(bot, db=None, day=None):
+    """После закрытия смены: если открытых смен не осталось — прислать итог дня (один раз)."""
+    day = day or datetime.date.today()
+    try:
+        open_list = await open_riders(db=db, bot=bot)
+    except Exception:
+        logging.exception('Итог дня: проверка смен')
+        open_list = []
+    if open_list:
+        return False
+    return await send_report(bot, day)
 
 
 async def den_cmd(message: Message):
@@ -46,22 +131,43 @@ async def den_cmd(message: Message):
         await message.answer('Не понял дату. Напишите так: /den 11.12')
         return
     try:
-        await message.answer(await run(report, day))
+        text = await run(report, day)
+        if day == datetime.date.today():
+            try:
+                if await open_riders(bot=getattr(message, 'bot', None)):
+                    text += ('\n⚠️ Смена не закрыта — возврат на стоянку ещё не введён, пробег и итог неполные. '
+                             'Закройте смену — пришлю полный итог.')
+            except Exception:
+                logging.exception('Итог дня: проверка смен')
+        await message.answer(text)
     except Exception as e:
         logging.exception('Итог дня')
         await message.answer(f'Не смог посчитать день: {type(e).__name__} {str(e)[:150]}')
 
 
 async def evening_job(bot):
-    """20:30 — итог дня админам (если были заказы)."""
+    """20:30 — итог дня админам, только если все смены закрыты (15.12: незакрытая смена — итог неполный)."""
     try:
-        text = await run(report, datetime.date.today())
-        if 'заказов нет' in text:
-            return
-        for admin in config.admin:
-            await bot.send_message(admin, text)
+        open_list = await open_riders(bot=bot)
     except Exception:
-        logging.exception('Итог дня: вечерняя сводка')
+        logging.exception('Итог дня: проверка смен')
+        open_list = []
+    if open_list:
+        names = ', '.join((n or 'водитель') for _, n in open_list)
+        for uid, _ in open_list:
+            try:
+                await bot.send_message(uid, '⏰ Смена ещё не закрыта — закройте смену, и я пришлю итог дня '
+                                            'с полным пробегом (сейчас возврат на стоянку ещё не введён).')
+            except Exception:
+                logging.exception('Итог дня: напоминание водителю')
+        for a in config.admin:
+            try:
+                await bot.send_message(a, f'⏳ Итог дня пока не пришлю: смена не закрыта ({names}). '
+                                          'Пришлю сразу после закрытия — тогда в пробеге будет и возврат на стоянку.')
+            except Exception:
+                pass
+        return
+    await send_report(bot)
 
 
 def register_day_view(dp: Dispatcher):

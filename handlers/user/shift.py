@@ -98,6 +98,13 @@ async def finish_close_shift(message, state, db, bot, fact_text):
     from gs.row_fill import safe
     from utils.busy import run
     await run(safe, add_today)
+    try:  # 15.12 (Евгений: «если смена не закрыта, то зачем такой отчёт?»): закрыта — присылаем итог дня,
+        # когда все смены закрыты (вечерняя сводка 20:30 при открытой смене теперь не уходит)
+        from handlers.admin.day_view import finish_shift_report
+        await finish_shift_report(bot, db=db)
+    except Exception:
+        import logging
+        logging.exception('Итог дня после закрытия смены')
 
 
 async def fuel_fact(message: Message, state: FSMContext, db: AsyncSession, bot: Bot):
