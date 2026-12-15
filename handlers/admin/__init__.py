@@ -66,6 +66,7 @@ from handlers.admin.pochta_letter import register_pochta_letter
 from handlers.admin.print_pack import register_print_pack
 from handlers.admin.bank_group import register_bank_group
 from handlers.admin.orders_list import register_orders_list
+from handlers.admin.unload_view import register_unload_view  # 15.12: 🚚 факт разгрузки (/razgruzka, кнопка в карточке)
 
 
 def register_admin(dp: Dispatcher):
@@ -115,6 +116,7 @@ def register_admin(dp: Dispatcher):
     register_print_pack(dp)  # 1.12: 🖨 /pechat — счёт, акт, конверт, Ф103 одним PDF
     register_bank_group(dp)  # 1.12: 🧾 одним счётом на несколько рейсов
     register_orders_list(dp)  # 1.12: 📦 Заказы — список и карточка заказа с кнопками
+    register_unload_view(dp)  # 15.12: 🚚 факт разгрузки — /razgruzka N, кнопка в карточке заказа
     register_bank_docs(dp)
     register_bank_jobs(dp)
     register_bank_pick(dp)

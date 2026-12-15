@@ -46,12 +46,19 @@ def main_menu_yes_shift(user_id=None, status=None, eto_done=False):
     return markup
 
 
-def main_menu_close_order(loaded=True):
+def main_menu_close_order(loaded=True, step=None):
     """Идёт заказ — по шагам (Евгений 1.12: «иначе водитель закроет, не проставив все шаги»):
-    сначала только «📦 Загрузился» (водителю — адрес выгрузки с контактом), после него — только «Закрыть заказ»."""
+    сначала только «📦 Загрузился» (водителю — адрес выгрузки с контактом), после него — «Закрыть заказ».
+    15.12: после «Загрузился» — шаги факта разгрузки строго по порядку (step из utils/unload_facts.next_step):
+    прибыл → «Выгружают» → убыл → состояние груза → замечания → «Закрыть заказ». step=None — как раньше (для старых
+    вызовов)."""
     markup = InlineKeyboardMarkup(resize_keyboard=True, row_width=2)
     if not loaded:
         markup.add(InlineKeyboardButton(text='📦 Загрузился', callback_data='loaded'))
+    elif step and step != 'close':
+        from utils.unload_facts import STEP_BUTTONS  # 15.12: подпись и callback шага выгрузки
+        label, cb = STEP_BUTTONS.get(step, (menu['cancel_order'], 'cancel_order'))
+        markup.add(InlineKeyboardButton(text=label, callback_data=cb))
     else:
         markup.add(InlineKeyboardButton(text=menu['cancel_order'], callback_data="cancel_order"))
     markup.add(InlineKeyboardButton(text='📋 Адреса заказа', callback_data='order_info'))  # 1.12: только посмотреть

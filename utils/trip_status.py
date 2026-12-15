@@ -50,6 +50,40 @@ def set_loaded(user_id):  # 1.12: «📦 Загрузился» — едет н�
     _set(user_id, 'loaded')
 
 
+# 15.12: шаги выгрузки (факт разгрузки, utils/unload_facts) — статус «на выгрузке» → «Выгружают» → убыл → …
+UNLOAD = ('unload', 'unloading', 'unload_departed', 'cargo', 'unload_done')
+
+
+def set_unload(user_id):  # «🚚 Прибыл на выгрузку»
+    _set(user_id, 'unload')
+
+
+def set_unloading(user_id):  # «⏳ Выгружают»
+    _set(user_id, 'unloading')
+
+
+def set_unload_departed(user_id):  # «🏁 Убытие»
+    _set(user_id, 'unload_departed')
+
+
+def set_cargo(user_id):  # состояние груза отмечено
+    _set(user_id, 'cargo')
+
+
+def set_unload_done(user_id):  # замечания сохранены — можно «Закрыть заказ»
+    _set(user_id, 'unload_done')
+
+
+def in_unload(user_id):
+    """Водитель уже на выгрузке (статус из шагов выгрузки)."""
+    return get(user_id) in UNLOAD
+
+
+def busy(user_id):
+    """Идёт заказ: «На загрузке», «Загрузился» или шаги выгрузки — смену закрывать рано."""
+    return get(user_id) in ('loading', 'loaded') + UNLOAD
+
+
 def reset(user_id):
     _status.pop(user_id, None)
     _save()

@@ -36,12 +36,21 @@ async def count_track(query: CallbackQuery, state: FSMContext):
 
 async def cancel_order(query: CallbackQuery, db: AsyncSession):
     """«❌ Закрыть заказ»: карточка каждого открытого заказа с полным маршрутом и своей кнопкой
-    (Евгений 25.11: кнопка «Заказ по маршруту…» читалась не полностью — «вот на подобии этого сделать»)."""
+    (Евгений 25.11: кнопка «Заказ по маршруту…» читалась не полностью — «вот на подобии этого сделать»).
+    15.12: пока не пройдены шаги выгрузки, кнопки «Закрыть» нет — подсказка, какой шаг сейчас."""
     tracks = [t for t in await get_all_tracks_by_user_id(db, query.from_user.id) if t.status == 'active']
     if not tracks:
         markup = await choose_menu(query.from_user.id, db)
         await query.message.answer('\u0423 \u0432\u0430\u0441 \u043d\u0435\u0442 \u0430\u043a\u0442\u0438\u0432\u043d\u044b\u0445 \u0437\u0430\u043a\u0430\u0437\u043e\u0432', reply_markup=markup)
         return
+    from handlers.user import unload_guard as unload  # 15.12: «Закрыть заказ» — только после шагов выгрузки
+    ready = []
+    for track in sorted(tracks, key=lambda t: t.id):
+        if await unload.ready_or_hint(query, db, track):
+            ready.append(track)
+    if not ready:
+        return
+    tracks = ready
     if len(tracks) > 1:
         await query.message.answer(f'Открытых заказов: {len(tracks)}. Выберите, какой закрыть:')
     for track in sorted(tracks, key=lambda t: t.id):
@@ -71,6 +80,9 @@ async def document(query: CallbackQuery, state: FSMContext, db: AsyncSession):
         async with state.proxy() as data:
             data['track_id'] = track_id
     else:
+        from handlers.user import unload_guard as unload  # 15.12: «Без фото» — тоже закрытие, а шаги выгрузки могли не пройти
+        if await unload.block_close(query, db, state, track_id=str(track_id)):
+            return
         await update_tracking_status(db, int(track_id), 'unpay')
         rider = await get_rider_by_user_id(db, track.user_id)
         markup = await choose_menu(query.from_user.id, db)
@@ -117,6 +129,9 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
             await query.message.answer('Нет открытого заказа.', reply_markup=await choose_menu(query.from_user.id, db))
             return
         track_id = max(active, key=lambda t: t.id).id
+    from handlers.user import unload_guard as unload  # 15.12: финальное закрытие — только после шагов выгрузки
+    if await unload.block_close(query, db, state, track_id=str(track_id)):
+        return
     await state.finish()
     folder = f'files/{track_id}'
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []

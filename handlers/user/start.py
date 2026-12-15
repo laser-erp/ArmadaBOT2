@@ -70,9 +70,13 @@ async def loading(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     from utils.db_query import get_all_tracks_by_user_id
     active = [t for t in await get_all_tracks_by_user_id(db, query.from_user.id) if t.status == 'active']
     if active:  # 11.12: второй заказ не создаём — сразу показываем, что делать дальше
+        from utils import unload_facts as uf, unload_text as ut  # 15.12: подсказка — какой шаг сейчас
+        step = uf.next_step(active[0].id)
+        st = getattr(trip_status, 'get', lambda uid: None)(query.from_user.id)
+        loaded = st == 'loaded' or st in getattr(trip_status, 'UNLOAD', ()) or uf.started(active[0].id)
         markup = await choose_menu(query.from_user.id, db)
-        await query.message.answer(f'Заказ №{active[0].id} уже создан — нажмите «📦 Загрузился», '
-                                   'а после выгрузки — «Закрыть заказ».', reply_markup=markup)
+        await query.message.answer(f'Заказ №{active[0].id} уже создан. {ut.next_hint("loaded" if not loaded else step)}',
+                                   reply_markup=markup)
         return
     data = await state.get_data()
     if await state.get_state() == 'wait_mileage_order' and data.get('car_number'):
@@ -115,6 +119,8 @@ def register_user_start(dp: Dispatcher):
     register_loaded(dp)
     from handlers.user.trip_time import register_trip_time  # 7.12: время прибытия/окончания — подтвердить
     register_trip_time(dp)
+    from handlers.user.unload import register_unload  # 15.12: шаги факта разгрузки после «Загрузился»
+    register_unload(dp)
     from handlers.user.no_docs import register_no_docs  # 2.12: «🚫 Документы на погрузке не дали»
     register_no_docs(dp)
     dp.register_callback_query_handler(help, lambda call: call.data == "help")
