@@ -31,9 +31,14 @@ def day_orders(rows, day):
         if not str(r[3]).strip() or str(r[6]).strip().lower().startswith('итог'):
             continue  # 12.12: строка «Итог дня: N заказов» в конце блока — не заказ
         rate = num(r[14]) + num(r[15]) + num(r[16])  # O/P/Q
-        km = num(r[9]) + num(r[10]) + num(r[11])     # J+K+L
+        km_j, km_k, km_l = num(r[9]), num(r[10]), num(r[11])  # J подача + K по заказу + L до стоянки
+        km = km_j + km_k + km_l
         out.append({'car': str(r[3]).strip(), 'customer': str(r[5]).strip(),
-                    'route': str(r[6]).strip(), 'rate': rate, 'km': km})
+                    'route': str(r[6]).strip(), 'rate': rate, 'km': km,
+                    'km_pickup': km_j, 'km_order': km_k, 'km_park': km_l,
+                    # 15.12 (Евгений): «откуда 53 км по заказу?» — возврат на стоянку вводится при закрытии
+                    # смены; пока смены нет, L пустой и итог неполный
+                    'incomplete': km_k > 0 and km_l <= 0})
     return out
 
 
@@ -61,9 +66,17 @@ def text(day, orders, res=None):
     if not orders:
         return f'📊 {day.strftime("%d.%m.%Y")}: заказов нет — день пустой.'
     rows = [f'📊 День {day.strftime("%d.%m.%Y")}: заказов {res["n"]}, выручка {money(res["revenue"])} ₽, '
-            f'пробег {money(res["km"])} км.',
-            f'₽ за км: {money(res["per_km"])} (норма {money(RATE_PER_KM)}) · после топлива и налога '
-            f'{money(res["net"])} ₽ ({money(res["net_km"])} ₽/км).']
+            f'пробег {money(res["km"])} км.']
+    # 15.12: разбивка км — чтобы не путать «по заказу» с «подача + по заказу»
+    parts = []
+    for o in orders:
+        if o.get('km_pickup') or o.get('km_order') or o.get('km_park'):
+            parts.append(f'подача {money(o.get("km_pickup", 0))} + по заказу {money(o.get("km_order", 0))}'
+                         f' + до стоянки {money(o.get("km_park", 0))}')
+    if parts:
+        rows.append('Км: ' + '; '.join(parts) + '.')
+    rows.append(f'₽ за км: {money(res["per_km"])} (норма {money(RATE_PER_KM)}) · после топлива и налога '
+                f'{money(res["net"])} ₽ ({money(res["net_km"])} ₽/км).')
     for o in orders:
         rows.append(f'• {o["car"] or "—"} · {o["customer"][:24] or "—"}: {money(o["rate"])} ₽, {money(o["km"])} км')
     if res['short'] > 0:
