@@ -41,6 +41,17 @@ class Query:
         self.bot = None
 
 
+class _Proxy:
+    def __init__(self, st):
+        self._st = st
+
+    async def __aenter__(self):
+        return self._st._data
+
+    async def __aexit__(self, *a):
+        return False
+
+
 class State:
     def __init__(self, st=None, data=None):
         self._st, self._data = st, data or {}
@@ -50,6 +61,9 @@ class State:
 
     async def get_data(self):
         return dict(self._data)
+
+    def proxy(self):
+        return _Proxy(self)
 
 
 async def fake_menu(uid, db):
