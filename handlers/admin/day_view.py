@@ -39,6 +39,28 @@ def _day(arg=''):
     return None
 
 
+async def active_riders(db=None, bot=None, day=None):
+    """user_id водителей с НЕзакрытыми заказами за день (status='active') — если такие есть, водитель ещё
+    работает, про смену не напоминаем (15.12: «сообщение водителю „Смена не закрыта — закройте смену“ присылаем,
+    если все заказы закрыты»)."""
+    from sqlalchemy import select
+    from models.tables import Tracking
+    day = day or datetime.date.today()
+    q = select(Tracking.user_id).where(Tracking.status == 'active',
+                                        Tracking.time == day.strftime('%d.%m.%Y'))
+    if db is not None:
+        return {r[0] for r in (await db.execute(q)).all()}
+    sf = None
+    try:
+        sf = bot.get('session_factory') if hasattr(bot, 'get') else getattr(bot, 'session_factory', None)
+    except Exception:
+        sf = None
+    if not sf:
+        return set()
+    async with sf() as s:
+        return {r[0] for r in (await s.execute(q)).all()}
+
+
 async def open_riders(db=None, bot=None):
     """Водители с открытой сменой: [(user_id, имя)] — пока смена не закрыта, возврат на стоянку не введён."""
     from sqlalchemy import select
@@ -153,10 +175,20 @@ async def evening_job(bot):
         logging.exception('Итог дня: проверка смен')
         open_list = []
     if open_list:
-        names = ', '.join((n or 'водитель') for _, n in open_list)
-        for uid, _ in open_list:
+        # 15.12 (Евгений): «Смена не закрыта — закройте смену» — только если все заказы закрыты.
+        # Пока у водителя идёт заказ — не дёргаем; отчёт придёт после закрытия смены.
+        try:
+            busy_ids = await active_riders(bot=bot)
+        except Exception:
+            logging.exception('Итог дня: проверка незакрытых заказов')
+            busy_ids = set()
+        waiting = [(uid, n) for uid, n in open_list if uid not in busy_ids]
+        if not waiting:
+            return
+        names = ', '.join((n or 'водитель') for _, n in waiting)
+        for uid, _ in waiting:
             try:
-                await bot.send_message(uid, '⏰ Смена ещё не закрыта — закройте смену, и я пришлю итог дня '
+                await bot.send_message(uid, '⏰ Смена не закрыта — закройте смену, и я пришлю итог дня '
                                             'с полным пробегом (сейчас возврат на стоянку ещё не введён).')
             except Exception:
                 logging.exception('Итог дня: напоминание водителю')

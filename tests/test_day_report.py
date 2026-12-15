@@ -35,11 +35,24 @@ async def fake_send(bot, day=None):
     return True
 
 
-# 1. 20:30, смена открыта → отчёт НЕ шлём; водителю напоминание, админу — что пришлём после закрытия
-dv.open_riders, dv.send_report = fake_open, fake_send
+async def some_busy(*a, **kw):
+    return {'1'}   # у водителя ещё идёт заказ
+
+
+async def none_busy(*a, **kw):
+    return set()   # все заказы закрыты
+
+
+# 1а. 20:30, смена открыта, но у водителя ещё идёт заказ → тишина (не дёргаем, он работает)
+dv.open_riders, dv.send_report, dv.active_riders = fake_open, fake_send, some_busy
+asyncio.run(dv.evening_job(Bot()))
+assert CALLS == [] and SENT == [], (CALLS, SENT)
+
+# 1б. 20:30, смена открыта и ВСЕ заказы закрыты → напоминание водителю + админу; отчёт не шлём
+dv.active_riders = none_busy
 asyncio.run(dv.evening_job(Bot()))
 assert CALLS == [], CALLS
-assert any(u == '1' and 'закройте смену' in t for u, t in SENT), SENT
+assert any(u == '1' and 'Смена не закрыта — закройте смену' in t for u, t in SENT), SENT
 assert any(u == 777 and 'смена не закрыта' in t for u, t in SENT), SENT
 
 # 2. 20:30, смены закрыты → отчёт шлём
@@ -92,4 +105,5 @@ class Msg:
 m = Msg()
 asyncio.run(dv.den_cmd(m))
 assert m.sent and 'Смена не закрыта' in m.sent[0] and 'неполные' in m.sent[0], m.sent
-print('ok: итог дня — только после закрытия смены (20:30 ждёт; после закрытия — сразу; /den предупреждает)')
+print('ok: итог дня — только после закрытия смены; «закройте смену» — только когда все заказы закрыты; '
+      'после закрытия — сразу; /den предупреждает')
