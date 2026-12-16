@@ -155,6 +155,8 @@ def dates(ops):
 FAIL = r'(?i)неудачн\w*\s+попытк'  # 8.12: «Неудачная попытка вручения» → заказчику автоматически письмо (handlers/admin/track_fail)
 FAILS = []  # (строка календаря, заказчик, трек, статус)
 OFFERS = []  # 7.12: письмо «в пути» (первый статус на почте) → предложить отправить трек заказчику (utils/scheduler)
+ARRIVES = []  # 16.12 (Евгений: «бот отправлял Мирончуку, что письма прибыли в отделение?»): письмо ждёт в отделении → заказчику письмо само
+ARRIVE = r'(?i)(прибыло\s+в\s+место\s+вручения|ожидает\s+адресата|вручение\s+разрешено)'
 
 
 def take_fails():
@@ -164,6 +166,11 @@ def take_fails():
 
 def take_offers():
     out, OFFERS[:] = list(OFFERS), []
+    return out
+
+
+def take_arrives():
+    out, ARRIVES[:] = list(ARRIVES), []
     return out
 
 
@@ -194,13 +201,23 @@ def check():
             if last and seen.get(track) != last:
                 seen[track] = last
                 bank_store.save('post_status', seen)
-                offered = bank_store.load('track_offer')
-                if track not in offered and not got and sent:  # первый статус = письмо принято/в пути (не «присвоен трек») → предложить отправить трек заказчику
-                    offered[track] = 'asked'
-                    bank_store.save('track_offer', offered)
-                    OFFERS.append((i + 1, r[2], track, last))
+                is_arrive = bool(re.search(ARRIVE, last))
+                arrived = bank_store.load('track_arrive')
+                first_arrive = is_arrive and track not in arrived and not got
+                if first_arrive:  # 16.12: письмо ждёт в отделении → заказчику письмо само (track_arrive.notify)
+                    arrived[track] = 'queued'
+                    bank_store.save('track_arrive', arrived)
+                    ARRIVES.append((i + 1, r[2], track, last))
+                elif is_arrive:  # уже сообщали о прибытии — админу второй раз не пишем
+                    pass
                 else:
-                    out.append(f'📮 {r[2]}: письмо (трек {track}) — «{last}».')
+                    offered = bank_store.load('track_offer')
+                    if track not in offered and not got and sent:  # первый статус = письмо принято/в пути (не «присвоен трек») → предложить отправить трек заказчику (один раз)
+                        offered[track] = 'asked'
+                        bank_store.save('track_offer', offered)
+                        OFFERS.append((i + 1, r[2], track, last))
+                    else:
+                        out.append(f'📮 {r[2]}: письмо (трек {track}) — «{last}».')
                 if re.search(FAIL, last) and track not in bank_store.load('track_fail'):  # 8.12: один раз на трек
                     failed = bank_store.load('track_fail')
                     failed[track] = 'queued'

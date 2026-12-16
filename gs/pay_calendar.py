@@ -144,6 +144,19 @@ def mark_scans(track_id, text):
     return row
 
 
+def add_scans(track_id, text):
+    """16.12: дописать к O, не затирая прежнюю пометку (напр. «11.12 трек … → почта»): «старое; новое»."""
+    main_row, _ = _main_row(track_id)
+    rows = _ws().get_all_values()
+    row = row_of_trip(rows, main_row)
+    if not row:
+        return 0
+    old = str((rows[row - 1] + [''] * 20)[14]).strip()
+    if text and text not in old:
+        put(row, 'scans', (old + '; ' + text) if old else text)
+    return row
+
+
 def unpaid_rows():
     """[(строка, заказчик, сумма)] — есть заказчик и сумма, нет «Даты оплаты» (I)."""
     rows = _ws().get_all_values()
