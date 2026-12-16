@@ -26,8 +26,12 @@ def _kb(rows):
 
 
 async def expense_start(message: Message, state: FSMContext, db: AsyncSession, user_id=None):
-    rider = await get_rider_by_user_id(db, user_id or message.from_user.id)
-    if not rider:
+    # 16.12 (Евгений: «А я тогда кто?»): у владельца в MAX две привязки — «Евгений» (админ, Telegram 321922402) и
+    # «Армада» (водитель 5803525583). Чек пришёл с админского аккаунта — карточки водителя у него нет, и кнопка
+    # «💸 Внести в расходы» отвечала «Расходы вносят водители и админы бота». Админу разрешаем и без водителя.
+    uid = user_id or (message.from_user.id if message.from_user else 0)
+    rider = await get_rider_by_user_id(db, uid)
+    if not rider and uid not in config.admin:
         await message.answer('Расходы вносят водители и админы бота.')
         return
     cars = await get_all_car(db)
@@ -54,14 +58,14 @@ async def car_chosen(query: CallbackQuery, state: FSMContext, db: AsyncSession):
 
 async def got_name(message: Message, state: FSMContext):
     async with state.proxy() as data:
-        data['exp_name'] = message.text.strip()
+        data['exp_name'] = (message.text or '').strip() or 'расход'
     await message.answer('Сумма, ₽?')
     await state.set_state('exp_sum')
 
 
 async def got_sum(message: Message, state: FSMContext):
     try:
-        amount = float(message.text.replace(' ', '').replace(',', '.').replace('₽', ''))
+        amount = float((message.text or '').replace(' ', '').replace(',', '.').replace('₽', ''))
         if amount <= 0:
             raise ValueError
     except ValueError:
@@ -83,7 +87,7 @@ async def sup_chosen(query: CallbackQuery, state: FSMContext):
 
 
 async def sup_typed(message: Message, state: FSMContext):
-    await _ask_photo(message, state, message.text.strip())
+    await _ask_photo(message, state, (message.text or '').strip() or 'магазин')
 
 
 async def _ask_photo(message, state, supplier):
@@ -137,7 +141,7 @@ async def _save(message, state, db, user_id, photo_id):
         text += await _own(db, user_id, car, name, amount, sup)
     await message.answer(text, reply_markup=await choose_menu(user_id, db))
     rider = await get_rider_by_user_id(db, user_id)
-    who = rider.username if rider else ''
+    who = rider.username if rider else ('админ' if user_id in config.admin else '')
     for admin in config.admin:
         if admin == user_id:
             continue
@@ -161,6 +165,11 @@ async def _own(db, user_id, car, name, amount, sup):
         if user_id in config.admin:
             rest = advance.add_spent(datetime.date.today().strftime('%d.%m.%Y'), amount, f'{name} ({sup})', car)
         rider = await get_rider_by_user_id(db, user_id)
+        if not rider:  # 16.12: админ без карточки водителя — только подотчёт, без баланса водителя
+            if rest is None:
+                return '\n💵 Записано в подотчёт (админ).'
+            tail = f'остаток подотчёта {rest:,} ₽'.replace(',', ' ') if rest > 0 else 'подотчёт закрыт'
+            return f'\n💵 В счёт подотчёта: {tail}.'
         new = int((rider.balance or 0) + amount)
         await update_balance(db, user_id, new)
         if rest is None:
