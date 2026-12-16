@@ -2,6 +2,7 @@
 документы я ему присылаю»; utils/doc_kind.py). Чек магазина → «💸 Внести в расходы». СТС/ВУ/договор аренды/наша карточка → «положить в пакет
 перевозчика?»; карточка/договор заказчика → реквизиты (как раньше); заявка → как раньше; остальное — называет,
 что это, и спрашивает: «📄 Это заявка» / «🚫 Ничего»."""
+import logging
 import os
 import shutil
 
@@ -37,11 +38,31 @@ async def route(message: Message, state: FSMContext, zid, src, text, how, fields
         await message.answer(f'🔎 Это {title}. Положить в пакет «Данные перевозчика» ({label})?', reply_markup=m)
         return True
     if k == 'receipt_shop':  # 2.12: чек магазина → расход на машину (кнопка «💸 Расход»)
-        from utils.shop_receipt import total
-        s = total(text)
-        m.row(_btn('💸 Внести в расходы', 'expense_start'), _btn('🚫 Ничего', 'dk_x'))
-        await message.answer(f'🧾 Это кассовый чек магазина{f" на {s} ₽" if s else ""}. Внести в расходы на машину?',
-                             reply_markup=m)
+        # 16.12 (Евгений: «а бот сам из чека не может читать? нужно вписывать что купил?»): разбираем чек —
+        # что куплено, сумма, где/АЗК, дата (нейросеть + правила) и запоминаем; кнопка сразу подставит всё в расход.
+        from utils import shop_receipt
+        info = {}
+        try:
+            info = await run(shop_receipt.parse, text)
+        except Exception:
+            logging.exception('Чек: не разобрали')
+        name, s = info.get('name') or 'покупка', info.get('sum') or 0
+        sup, dt = info.get('supplier') or '', info.get('date') or ''
+        rec = {'name': name, 'sum': s, 'supplier': sup, 'date': dt, 'src': src, 'zid': zid}
+        try:
+            shop_receipt.save_ctx(zid, rec, message.from_user.id)
+            d = (await state.get_data()).get('dk') or {}
+            d['receipt'] = rec
+            await state.update_data(dk=d)
+        except Exception:
+            logging.exception('Чек: не сохранили контекст')
+        if s:
+            m.row(_btn('💸 Внести в расходы', f'expense_start_{zid}'), _btn('🚫 Ничего', 'dk_x'))
+            await message.answer(f'🧾 Кассовый чек: {name} — {s} ₽' + (f', {sup}' if sup else '')
+                                 + (f' ({dt})' if dt else '') + '. Внести в расходы на машину?', reply_markup=m)
+        else:
+            m.row(_btn('💸 Внести в расходы', 'expense_start'), _btn('🚫 Ничего', 'dk_x'))
+            await message.answer('🧾 Это кассовый чек магазина. Внести в расходы на машину?', reply_markup=m)
         return True
     if k in ('card', 'contract', 'unknown'):
         from handlers.admin.bank_card import try_card  # карточка / договор заказчика — реквизиты в «Заказчики»
