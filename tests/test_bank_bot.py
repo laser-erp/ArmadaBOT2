@@ -116,7 +116,7 @@ async def main():
     assert not await try_card(M(), card, {'load': 'Салова 27'})  # с адресами — это заявка
     m = len(SENT)
     await step(upd(next(n), f'bkm_{zid}'))
-    assert texts(m)[-1].startswith('Что отправить'), texts(m)  # 9.12: сначала — что (Счёт / Акт / Документы водителя / Всё сразу)
+    assert texts(m)[-1].startswith('📤 Отправить письмом'), texts(m)  # 16.12: ясно, что это отправка (счёт/акт уже сформированы)
     await step(upd(next(n), f'bkq_x_{zid}'))  # «Всё сразу»
     assert texts(m)[-1].startswith('Выбрано: Счёт'), texts(m)
     await step(upd(next(n), f'bkmto_o_{zid}'))
