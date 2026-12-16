@@ -67,10 +67,11 @@ def _rule_name(text):
 def _rule_supplier(text):
     t = str(text or '')
     parts = []
-    m = re.search(r'(?i)\bООО\s*[«"\']?\s*([А-ЯЁA-Z][^»"\'\n,]{2,40})', t)
+    # «ООО» иногда OCR читает как «000», кавычки бывают “ ” — допускаем
+    m = re.search(r'(?i)(?:\bООО|[О0]{3})\s*[«"“\']?\s*([А-ЯЁA-Z][^»"”\'\n,]{2,40})', t)
     if m:
         parts.append('ООО «' + m.group(1).strip() + '»')
-    m = re.search(r'(?i)\bАЗК\s*№?\s*(\d+)\s*[«"\']?([^»"\'\n,]{2,25})?', t)
+    m = re.search(r'(?i)\bАЗК\s*№?\s*(\d+)\s*[«"“\']?([^»"”\'\n,]{2,25})?', t)
     if m:
         parts.insert(0, 'АЗК ' + m.group(1) + (f' «{m.group(2).strip()}»' if m.group(2) else ''))
     return ', '.join(dict.fromkeys(parts))[:100]
