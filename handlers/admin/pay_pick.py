@@ -11,7 +11,7 @@ from utils.busy import run
 def _markup(pid, p):
     m = InlineKeyboardMarkup(row_width=1)
     for i, r in enumerate(p['rows']):
-        mark = '✅ ' if r.get('paid') else ''
+        mark = '✅ ' if r.get('paid') else ('💡 ' if r.get('suggest') else '')  # 16.12: 💡 — похоже на счёт из назначения
         m.add(InlineKeyboardButton(text=f'{mark}{r["trip"][:5]} · {r["amount"]} · {r["name"][:20]}',
                                    callback_data=f'pmk_{pid}_{i}'))
     m.add(InlineKeyboardButton(text='Готово', callback_data=f'pmd_{pid}'))
@@ -25,7 +25,10 @@ async def notify(bot):
             continue
         p['sent'], p['pid'] = True, str(n)
         text = (f'💰 Платёж {p["amount"]} ₽ от {p["name"]} ({p["date"][8:10]}.{p["date"][5:7]}) — не понял, за какие рейсы.\n'
-                f'Назначение: {p["purpose"] or "—"}\nНажмите оплаченные рейсы, потом «Готово».')
+                f'Назначение: {p["purpose"] or "—"}')
+        if p.get('note'):
+            text += f'\n{p["note"]}'
+        text += '\nНажмите оплаченные рейсы, потом «Готово».'
         for a in config.admin:
             await bot.send_message(a, text, reply_markup=_markup(p['pid'], p))
     bank_store.save('pay_pick', picks)
