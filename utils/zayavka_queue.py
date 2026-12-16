@@ -26,12 +26,29 @@ def _sent_at(meta):
         return None
 
 
+def _accepted_at(meta):
+    try:
+        return datetime.datetime.strptime(meta.get('accepted_at') or '', FMT)
+    except ValueError:
+        return None
+
+
 def is_open(meta, now):
+    """Заявка актуальна. 16.12 (Наволоцкий: принял заявку АртДекора, нажал «Выехал» — бот: «заявки нет»):
+    заявка, присланная СЕГОДНЯ или ПРИНЯТАЯ водителем (пока заказ не начат), актуальна, даже если дата
+    погрузки в заявке вчерашняя (в PDF была 15.12, а рейс 16.12)."""
     sent = _sent_at(meta)
     if not meta.get('sent') or not sent or meta.get('replaced_by') or meta.get('done'):
         return False
     day, _ = load_at(meta.get('fields', {}), now)
-    return day >= now.date() if day else now - sent <= datetime.timedelta(days=2)
+    if day and day >= now.date():
+        return True
+    if sent.date() == now.date():
+        return True
+    acc = _accepted_at(meta)
+    if acc and not meta.get('track_id') and now - acc <= datetime.timedelta(days=2):
+        return True
+    return (not day) and now - sent <= datetime.timedelta(days=2)
 
 
 def _order(item, now):

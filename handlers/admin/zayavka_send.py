@@ -20,6 +20,14 @@ async def send(query: CallbackQuery, state: FSMContext):
     if not meta.get('rider_id'):
         await query.message.answer('Сначала выберите водителя.')
         return
+    try:  # 16.12: дата погрузки в заявке уже прошла — предупредить (было: АртДекор №3 с датой 15.12 отправили 16.12)
+        from utils import zayavka_remind as zr
+        day, _ = zr.load_at(meta.get('fields') or {}, datetime.datetime.now())
+        if day and day < datetime.datetime.now().date():
+            await query.message.answer(f'⚠️ В заявке дата погрузки {day:%d.%m.%Y} — уже прошла. Если рейс сегодня/завтра, '
+                                       'поправьте дату в заявке; водителю она всё равно останется видна, пока он её не начнёт.')
+    except Exception:
+        logging.exception('Заявка: проверка даты')
     same, similar = resend.previous(zid, meta)
     if similar and query.data == 'zv_send':
         m = similar[-1][1]
