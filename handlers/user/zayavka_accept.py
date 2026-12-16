@@ -37,7 +37,7 @@ async def accept(query: CallbackQuery):
         meta = store.save(zid, accepted_at=datetime.datetime.now().strftime(zr.FMT))
         f = meta.get('fields', {})
         await _to_admins(query.bot, f'✅ {meta.get("rider_name", "")} принял заявку на {zr.when_text(f)}: '
-                                    f'{f.get("load") or "—"}')
+                                    f'{f.get("load") or "—"}. Заказ создастся, когда нажмёт «На загрузке».')
     await query.answer('Принято 👍')
     for chat, mid in ((meta.get('chat_id'), meta.get('message_id')), (meta.get('chat_id'), meta.get('remind_id'))):
         if mid:
