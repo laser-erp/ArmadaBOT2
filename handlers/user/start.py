@@ -69,6 +69,11 @@ async def departed(query: CallbackQuery, state: FSMContext, db: AsyncSession):
         return
     was_departed = st == 'departed'
     trip_status.set_departed(uid)
+    try:  # 16.12: время выезда — для связки с АРМАДА (departAt)
+        from utils import trip_times
+        trip_times.depart(uid)
+    except Exception:
+        logging.exception('Выехал: время выезда')
     import datetime  # 2.12: время выпуска на линию — в путевой лист смены (первый «Выехал» за день)
     from utils.waybill import note
     note(uid, out_time=datetime.datetime.now().strftime('%d.%m.%Y %H:%M'))  # note пишет только пустое

@@ -74,5 +74,11 @@ async def save_order(message: Message, state: FSMContext, db: AsyncSession, rout
         arr = '—'
     from utils.service import notify
     notify(config.admin, f'🚚 {rider.username} на загрузке — создан заказ №{id} (прибытие {arr}): {args["track"]}')
+    try:  # 16.12: связка бот → АРМАДА (staging): выезд/прибытие/одометр на погрузке в заказ АРМАДА
+        from utils import armada_sync, trip_times
+        u = trip_times.get(f'u{uid}') or {}
+        armada_sync.push_bg(id, depart_at=u.get('depart', ''), arrive_at=u.get('arrive', ''), start_odo=args.get('mileage'))
+    except Exception:
+        logging.exception('АРМАДА: связка при создании заказа %s', id)
 
     await state.finish()

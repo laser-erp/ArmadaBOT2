@@ -223,6 +223,13 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
     except Exception:
         logging.exception('ЭТрН: отметка ожидания подписи по заказу %s', track_id)
     await update_tracking_status(db, int(track_id), 'unpay')
+    try:  # 16.12: связка бот → АРМАДА: заказ закрыт → closedAt/endOdometer + ЭТрН T4/T3
+        import datetime
+        from utils import armada_sync
+        now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).strftime('%Y-%m-%dT%H:%M:00+03:00')
+        armada_sync.push_bg(track_id, end_odo=track.mileage, closed_at=now)
+    except Exception:
+        logging.exception('АРМАДА: связка «Закрыть заказ» %s', track_id)
     rider = await get_rider_by_user_id(db, track.user_id)
     markup = await choose_menu(uid, db)
     link = None

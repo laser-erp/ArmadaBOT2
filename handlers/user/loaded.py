@@ -108,6 +108,13 @@ async def loaded(query: CallbackQuery, db: AsyncSession):
     fields = await order_fields(uid, track)
     was_loaded = trip_status.get(uid) == 'loaded'  # повтор до прибытия — админов второй раз не дёргаем
     trip_status.set_loaded(uid)
+    try:  # 16.12: связка бот → АРМАДА: загрузился → loadedAt/loadedDepartAt + НЭП водителя и T2 ЭТрН
+        import datetime
+        from utils import armada_sync
+        now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).strftime('%Y-%m-%dT%H:%M:00+03:00')
+        armada_sync.push_bg(track.id, loaded_at=now)
+    except Exception:
+        logging.exception('АРМАДА: связка «Загрузился» %s', track.id)
     markup = await choose_menu(uid, db)
     from handlers.user.no_docs import BTN  # 2.12: на погрузке документы не дали — фото и письмо заказчику
     markup.inline_keyboard.insert(0, [BTN])

@@ -29,6 +29,15 @@ def remarks_kb():
         InlineKeyboardButton(text='Нет замечаний', callback_data='unload_remarks_none'))
 
 
+def _sync(track_id):
+    """16.12: связка бот → АРМАДА — факты выгрузки (времена/состояние/замечания) в заказ АРМАДА."""
+    try:
+        from utils import armada_sync
+        armada_sync.push_bg(track_id)
+    except Exception:
+        logging.exception('АРМАДА: связка фактов выгрузки %s', track_id)
+
+
 async def notify(bot, text):
     """Сообщение админам; ошибка одному не мешает остальным и шагу водителя."""
     for admin in config.admin:
@@ -105,6 +114,7 @@ async def _time_step(query, db, state, want):
     uf.mark(track.id, want, driver_id=query.from_user.id, **_meta(track))
     {'arrive': trip_status.set_unload, 'unload_start': trip_status.set_unloading,
      'depart': trip_status.set_unload_departed}[want](query.from_user.id)
+    _sync(track.id)
     from handlers.user.trip_time import ask as ask_time
     await ask_time(query.message, str(track.id), _STEP_WORD[want])  # «верно? −30 −15 +15 +30, ✏️ Поправить»
     await notify(query.bot, _STEP_NOTICE[want](await rider_name(db, query.from_user.id), track))
@@ -140,6 +150,7 @@ async def cargo_set(query: CallbackQuery, db: AsyncSession, state: FSMContext):
         return
     uf.set_condition(track.id, code)
     trip_status.set_cargo(query.from_user.id)
+    _sync(track.id)
     name = await rider_name(db, query.from_user.id)
     await notify(query.bot, ut.notice_condition(name, track))
     await query.message.answer(f'✅ Состояние груза: {uf.CARGO_LABELS[code]}.\n{ut.next_hint(uf.next_step(track.id))}',
@@ -159,6 +170,7 @@ async def remarks_ask(query: CallbackQuery, db: AsyncSession, state: FSMContext)
 async def _save_remarks(target, bot, db, uid, track, raw, state=None):
     uf.set_remarks(track.id, raw)
     trip_status.set_unload_done(uid)
+    _sync(track.id)
     if state is not None:
         try:
             await state.finish()

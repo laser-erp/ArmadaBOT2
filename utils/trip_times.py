@@ -18,10 +18,22 @@ def _save(d):
     bank_store.save(KEY, d)
 
 
+def depart(uid, when=None):
+    """«Выехал» → время выезда (16.12: для связки с АРМАДА; в расчёте часов не участвует)."""
+    d = _load()
+    rec = d.get(f'u{uid}') or {}
+    rec.setdefault('depart', (when or datetime.datetime.now()).strftime(FMT))
+    d[f'u{uid}'] = rec
+    _save(d)
+    return f'u{uid}'
+
+
 def arrive(uid, when=None):
     """«На загрузке» → время прибытия (пока без номера заказа)."""
     d = _load()
-    d[f'u{uid}'] = {'arrive': (when or datetime.datetime.now()).strftime(FMT)}
+    rec = d.get(f'u{uid}') or {}  # 16.12: сохраняем и время выезда (depart)
+    rec['arrive'] = (when or datetime.datetime.now()).strftime(FMT)
+    d[f'u{uid}'] = rec
     _save(d)
     return f'u{uid}'
 
@@ -31,8 +43,10 @@ def finish(uid, track_id, when=None):
     d = _load()
     rec = d.get(str(track_id)) or {}
     pend = d.pop(f'u{uid}', None)
-    if pend and not rec.get('arrive'):
-        rec['arrive'] = pend['arrive']
+    if pend:
+        for k in ('arrive', 'depart'):
+            if pend.get(k) and not rec.get(k):
+                rec[k] = pend[k]
     rec['finish'] = (when or datetime.datetime.now()).strftime(FMT)
     d[str(track_id)] = rec
     _save(d)
