@@ -44,9 +44,21 @@ def items(rows, today=None):
             note = ' (обещали)' if promised else ''
         else:
             group = 'docs'
-            note = 'документы ещё не получены' if not str(r[6]).strip() else 'нет срока — уточнить условие'
+            st = str(r[9]).strip()
             if not str(r[5]).strip():
                 note = 'документы ещё не отправлены'
+            elif st.lower().startswith(('прибыло', 'ожидает адресата')) or 'месте вручения' in st.lower():
+                note = 'письмо в отделении — не получено'  # 16.12: не «не получены», а «лежит в отделении»
+            elif 'пути' in st.lower() or 'покинуло' in st.lower():
+                note = 'письмо в пути — не получено'
+            elif st.lower().startswith('ожидает'):
+                note = 'письмо ещё не принято Почтой'
+            elif 'получено' in st.lower() or 'оплачено' in st.lower():
+                note = 'получено — не заполнена дата получения'
+            elif not str(r[6]).strip():
+                note = 'документы ещё не получены'
+            else:
+                note = 'нет срока — уточнить условие'
         out.append((group, due, name, amount, note))
     return out
 

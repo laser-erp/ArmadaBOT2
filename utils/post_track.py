@@ -37,7 +37,7 @@ def _soap(track, login, password):
 
 
 API_URL = 'https://postapi.pochta.ru/tracking/api/external/v1/info'
-GOT = r'(?i)^\s*вручен(?:о|а|ие)\b'  # «Вручено», «Вручение адресату»; не «Готово к вручению», не «место вручения»
+GOT = r'(?i)^\s*(?:вручен[оа]|вручен|вручение\s+адресату)\b'  # 16.12: только «Вручено»/«Вручение адресату»; НЕ «Вручение разрешено» (оно до вручения!) и не «место вручения»
 SENT = r'(?i)при[её]м|принят'
 NOT_YET = r'(?i)не\s+принят|присвоен\s+трек'
 
@@ -114,11 +114,20 @@ def _otpravka(track):
 
 
 def history(track):
+    """16.12 (ЗСД/Мирончук: «Получено» от Почта Бизнес — это «прибыло в место вручения», а не вручение):
+    сначала полный трекинг Почты (postapi: видно «Вручение адресату»), и только если пусто — API «Почта Бизнес». """
+    pub = []
     try:
-        return _otpravka(track) or _history_public(track)
+        pub = _history_public(track) or []
     except Exception:
-        logging.warning('Почта Бизнес: трек %s — не ответила, пробую открытый трекинг', track)
-        return _history_public(track)
+        logging.warning('Почта России: трек %s — полный трекинг не ответил, пробую «Почта Бизнес»', track)
+    if pub:
+        return pub
+    try:
+        return _otpravka(track) or []
+    except Exception:
+        logging.exception('Почта: трек %s — не удалось получить историю', track)
+        return []
 
 
 def _history_public(track):
