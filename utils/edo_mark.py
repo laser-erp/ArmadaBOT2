@@ -51,7 +51,13 @@ def mark(tid=None, doc_key=None, when=None):
     when = when or datetime.date.today()
     iso, dmy = when.isoformat(), f'{when:%d.%m.%Y}'
     tid = str(tid) if tid not in (None, '') else ''
-    # 1) отметка в карточке заказа + привычный канал заказчика
+    # 1) сначала найти счёт/заказ: tid может прийти только из docs (когда нажали «Отправил по ЭДО» по ключу счёта)
+    key = _doc_key(doc_key, tid)
+    docs = bank_store.load('docs') or {}
+    rec = docs.get(key) or {}
+    if not tid and rec.get('track_id'):
+        tid = str(rec['track_id'])
+    # 2) отметка в карточке заказа + привычный канал заказчика
     if tid:
         from utils import order_marks
         order_marks.set_(tid, 'edo', iso)
@@ -61,15 +67,10 @@ def mark(tid=None, doc_key=None, when=None):
             channels.set_(client_key(tid), 'edo')
         except Exception:
             logging.exception('ЭДО: канал заказчика (заказ %s)', tid)
-    # 2) docs
-    key = _doc_key(doc_key, tid)
-    docs = bank_store.load('docs') or {}
-    rec = docs.get(key) or {}
-    if not tid and rec.get('track_id'):
-        tid = str(rec['track_id'])
+    # 3) docs
     if key and (rec.get('bill') or rec.get('act') or rec.get('track_id')):
         bank_store.save_doc(key, docs_sent=iso, docs_got=iso)
-    # 3) календарь
+    # 4) календарь
     row = _calendar_row(tid, key, rec)
     if row:
         try:

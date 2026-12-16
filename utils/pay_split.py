@@ -20,13 +20,21 @@ def bills_in(purpose):
     16.12 (аудит): НЕ считаем номерами счетов «договор № 12» / «заявка № 45» / «акт № 3»."""
     t = str(purpose or '')
     out = set()
-    for m in re.finditer(r'№\s*(\d{1,5})(?!\d|[./]\d)', t):
-        pre = t[max(0, m.start() - 35):m.start()].lower()
-        if re.search(r'(договор|заявк|акт|контракт|накладн|ттн|транспортн)', pre) and not re.search(r'сч[её]т|сч\.', pre):
+    for m in re.finditer(r'№\s*(\d{1,10})(?!\d|[./]\d)', t):
+        pre = t[max(0, m.start() - 40):m.start()].lower()
+        # ближайшее ключевое слово перед номером: «счёт/сч.» — это счёт; «договор/заявка/акт/…» — не счёт
+        best, pos = '', -1
+        for kw, kind in ((r'сч[её]т\w*|сч\.', 'bill'), (r'договор\w*', 'other'), (r'заявк\w*', 'other'),
+                         (r'акт\w*', 'other'), (r'контракт\w*', 'other'), (r'накладн\w*', 'other'),
+                         (r'ттн', 'other'), (r'транспортн\w*', 'other')):
+            ms = list(re.finditer(kw, pre))
+            if ms and ms[-1].start() > pos:
+                pos, best = ms[-1].start(), kind
+        if best == 'other':
             continue
         out.add(m.group(1))
-    for m in re.finditer(r'(?i)(?:сч[её]т\w*|сч\.)\s*№?\s*(\d{1,5}(?:\s*(?:,|;|и)\s*№?\s*\d{1,5})*)', t):
-        out |= set(re.findall(r'\d{1,5}', m.group(1)))
+    for m in re.finditer(r'(?i)(?:сч[её]т\w*|сч\.)\s*№?\s*(\d{1,10}(?:\s*(?:,|;|и)\s*№?\s*\d{1,10})*)', t):
+        out |= set(re.findall(r'\d{1,10}', m.group(1)))
     return out
 
 

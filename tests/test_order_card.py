@@ -86,7 +86,7 @@ assert 'bkp_k_K' not in k and 'bkm_K' not in k, k   # e-mail ушёл, бума�
 # 8. после отправки видны следующие шаги: оригиналы, получение, оплата
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(scans='11.12 → a@b.ru'), None, True,
                 paper='ready'))
-assert 'plh_24' in k and 'bkp_k_K' in k and 'bk_check' in k, k
+assert 'plh_24' in k and 'bkp_k_K~sent' in k and 'bk_check' in k, k  # 16.12: в callback явное действие
 # 9. всё получено и оплачено — этих кнопок уже нет
 k = cbs(oc.keys(Track('payment'), 'K', {'bill': 1, 'act': 2}, st(sent='12.12', got='14.12', paid='15.12'),
                 None, True))
