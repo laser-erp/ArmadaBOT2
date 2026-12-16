@@ -54,6 +54,17 @@ async def toggle(query: CallbackQuery):
 
 
 async def done(query: CallbackQuery):
+    # 16.12 (аудит): «Готово» фиксирует платёж разобранным (иначе pay_split мог переспросить/переразобрать его заново)
+    try:
+        _, pid = query.data.split('_', 1)
+        picks, key = _find(pid)
+        if key:
+            picks[key]['done'] = True
+            picks[key]['sent'] = True
+            bank_store.save('pay_pick', picks)
+    except Exception:
+        import logging
+        logging.exception('Платёж: отметка «готово» (pid)')
     try:
         await query.message.delete()
     except Exception:

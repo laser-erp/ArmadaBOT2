@@ -23,16 +23,17 @@ async def mark_btn(query: CallbackQuery):
     what = {'oed': 'edo', 'oet': 'etrn', 'oeo': 'etrn_ok'}.get(code, '')  # oet — старые сообщения
     if not what:
         return
-    day = order_marks.set_(tid, what)
-    if what == 'etrn_ok':
-        order_marks.clear(tid, 'etrn_wait')
-    if what == 'edo':  # 11.12: запомнить привычный канал заказчика (ЭДО)
+    if what == 'edo':  # 16.12: одна отметка ЭДО — карточка + канал + календарь (F/G/M/O) + docs
         try:
-            from handlers.admin.order_card import client_key
-            from utils import channels
-            channels.set_(client_key(tid), 'edo')
+            from utils import edo_mark
+            res = edo_mark.mark(tid=tid)
+            day = (res or {}).get('date') or order_marks.get(tid, 'edo')
         except Exception:
-            pass
+            day = order_marks.set_(tid, what)
+    else:
+        day = order_marks.set_(tid, what)
+        if what == 'etrn_ok':
+            order_marks.clear(tid, 'etrn_wait')
     await query.message.answer(f'✅ Заказ №{tid}: {WORDS[what]} ({day}).')
     try:
         await query.message.edit_reply_markup(reply_markup=None)  # карточка/напоминание — кнопки убрать

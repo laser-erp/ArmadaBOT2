@@ -97,9 +97,12 @@ async def screen(message, key, state):
         from utils import bank_store as _bs
         _d = (_bs.load('docs') or {}).get(key, {})
         if _d.get('docs_sent') or _d.get('docs_got'):
+            def _when(v):
+                v = str(v or '').strip()
+                return '' if not v else ('не нужны (ЭДО/наличные)' if v == 'не требуется' else v)
             already = '\n✅ Документы уже отмечены: ' + ', '.join(
-                x for x in (f'отправлены {_d.get("docs_sent")}' if _d.get('docs_sent') else '',
-                            f'получены {_d.get("docs_got")}' if _d.get('docs_got') else '') if x) \
+                x for x in (f'отправлены {_when(_d.get("docs_sent"))}' if _d.get('docs_sent') else '',
+                            f'получены {_when(_d.get("docs_got"))}' if _d.get('docs_got') else '') if x) \
                 + '. Переслать письмом ещё раз?'
     except Exception:
         already = ''

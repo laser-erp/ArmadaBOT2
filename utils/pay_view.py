@@ -28,14 +28,42 @@ def _days(n):
     return f'{n} дн.'
 
 
-def items(rows, today=None):
+def _post_status():
+    """Фактические статусы писем по трекам (files/bank/post_status.json); при недоступности — {}."""
+    try:
+        from utils import bank_store
+        return bank_store.load('post_status') or {}
+    except Exception:
+        return {}
+
+
+def _track(r):
+    return re.sub(r'\D', '', str(r[12] if len(r) > 12 else '').strip())
+
+
+def _letter_status(r, statuses):
+    """Статус письма: сначала фактический post_status по треку (16.12: J — формула оплаты, а не статус почты),
+    иначе то, что написано в J."""
+    tr = _track(r)
+    st = (statuses or {}).get(tr) if tr else ''
+    if st:
+        return str(st).strip()
+    return str(r[9]).strip()
+
+
+def items(rows, today=None, statuses=None):
     """[(группа, срок|None, заказчик, сумма, пояснение)] неоплаченных строк календаря."""
     today = today or datetime.date.today()
+    if statuses is None:
+        statuses = _post_status()
+    from utils.cash_word import is_cash
     out = []
     for r in rows[7:]:
         r = list(r) + [''] * 16
         name, amount = str(r[2]).strip(), _rub(r[3])
         if not name or not amount or str(r[8]).strip() or name.startswith('Новая строка'):
+            continue
+        if is_cash(r[4]):  # 16.12: наличные не ждём (оплата на месте; orders_paid считает их оплаченными)
             continue
         promised = _date(r[15])  # 2.12: дата, которую назвал заказчик, — главнее срока по заявке
         due = promised or _date(r[7])
@@ -44,28 +72,34 @@ def items(rows, today=None):
             note = ' (обещали)' if promised else ''
         else:
             group = 'docs'
-            st = str(r[9]).strip()
-            if not str(r[5]).strip():
+            sent, got = str(r[5]).strip(), str(r[6]).strip()
+            low = (sent + ' ' + got).lower()
+            if 'не требуется' in low:
+                note = 'документы не нужны (ЭДО/наличные) — срок уточнить'
+            elif not sent:
                 note = 'документы ещё не отправлены'
-            elif st.lower().startswith(('прибыло', 'ожидает адресата')) or 'месте вручения' in st.lower():
-                note = 'письмо в отделении — не получено'  # 16.12: не «не получены», а «лежит в отделении»
-            elif 'пути' in st.lower() or 'покинуло' in st.lower():
-                note = 'письмо в пути — не получено'
-            elif st.lower().startswith('ожидает'):
-                note = 'письмо ещё не принято Почтой'
-            elif 'получено' in st.lower() or 'оплачено' in st.lower():
-                note = 'получено — не заполнена дата получения'
-            elif not str(r[6]).strip():
-                note = 'документы ещё не получены'
             else:
-                note = 'нет срока — уточнить условие'
+                st = _letter_status(r, statuses)
+                sl = st.lower()
+                if sl.startswith(('прибыло', 'ожидает адресата')) or 'месте вручения' in sl:
+                    note = 'письмо в отделении — не получено'  # 16.12: не «не получены», а «лежит в отделении»
+                elif 'пути' in sl or 'покинуло' in sl:
+                    note = 'письмо в пути — не получено'
+                elif 'присвоен' in sl or 'не принято' in sl:
+                    note = 'письмо ещё не принято Почтой'
+                elif 'получен' in sl or 'оплачен' in sl:
+                    note = 'получено — не заполнена дата получения'
+                elif not got:
+                    note = 'документы ещё не получены'
+                else:
+                    note = 'нет срока — уточнить условие'
         out.append((group, due, name, amount, note))
     return out
 
 
-def text(rows, today=None):
+def text(rows, today=None, statuses=None):
     today = today or datetime.date.today()
-    got = items(rows, today)
+    got = items(rows, today, statuses)
     if not got:
         return '💳 Все рейсы оплачены.'
     parts = [f'💳 Ждём оплату: {_fmt(sum(x[3] for x in got))}']

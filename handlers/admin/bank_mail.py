@@ -123,12 +123,15 @@ async def _send_mail(message, key, address, state=None, mine=False):
         data = (await state.get_data()).get('bkm_scans', {})
         data.pop(key, None)
         await state.update_data(bkm_scans=data)
-    if not mine and doc.get('cal_row'):  # 1.12: а в столбец O «Сканы/фото по почте» — что и куда ушло (F не трогаем)
+    if not mine:  # 1.12: а в столбец O «Сканы/фото по почте» — что и куда ушло (F не трогаем)
         import datetime
         from gs import pay_calendar
+        from utils import pay_cal
         what = 'счёт и акт' if doc.get('act') and doc.get('bill') else 'акт' if doc.get('act') else 'счёт'
-        try:
-            await run(pay_calendar.put, doc['cal_row'], 'scans', f'{datetime.date.today():%d.%m.%Y} {what} → {address}')
+        try:  # 16.12 (аудит): строка по verified_row (cal_row мог съехать) и дописываем к O, не затирая прежнее
+            row = pay_cal.verified_row(key, doc)
+            if row:
+                pay_calendar.add_scans_row(row, f'{datetime.date.today():%d.%m.%Y} {what} → {address}')
         except Exception:
             pass
     await message.answer(f'📧 Отправлено на {address} (от {sender})')

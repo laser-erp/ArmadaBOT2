@@ -43,7 +43,7 @@ def open_row(r):
 
 
 def bill_of(r):
-    m = re.match(r'\s*Счёт\s*№\s*(\d+)', str((list(r) + [''] * 5)[4]))
+    m = re.match(r'\s*Сч[её]т\s*№\s*(\d+)', str((list(r) + [''] * 5)[4]))  # 16.12: «Счет» и «Счёт»
     return m.group(1) if m else ''
 
 

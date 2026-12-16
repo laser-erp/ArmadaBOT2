@@ -64,7 +64,7 @@ def row_values(rec, main_row='', day_no=''):
         cond = (f'Счёт №{rec["bill_no"]}; ' if rec.get('bill_no') else '') + rec['cond']
     return [day_no, ru(rec.get('load_date', '')), rec.get('name', ''), float(rec.get('amount') or 0), cond,
             ru(rec.get('docs_sent', '')), ru(rec.get('docs_got', ''))], \
-        [ru(rec.get('paid_at', '')) if rec.get('status') == 'paid' else ''], \
+        [ru(rec.get('paid_at') or rec.get('paid') or '') if rec.get('status') == 'paid' else ''], \
         [rec.get('days') or TERM_DAYS.get(term, ''), main_row, "'" + rec['track'] if rec.get('track') else '']
 
 

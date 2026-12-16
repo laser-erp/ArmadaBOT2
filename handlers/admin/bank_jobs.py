@@ -28,9 +28,15 @@ async def _to_admins(bot, text):
 
 
 def _paid(key, how, date=None):
-    bank_store.save_doc(key, status='paid', paid_at=date or datetime.date.today().isoformat(), paid_how=how)
+    iso = date or datetime.date.today().isoformat()
+    # 16.12 (аудит): один формат даты в docs — и paid_at, и paid; I в календаре пишем СИНХРОННО (wait=True),
+    # чтобы pay_match/pay_split в этом же проходе не разобрали тот же платёж второй раз.
+    bank_store.save_doc(key, status='paid', paid_at=iso, paid=iso, paid_by=how, paid_how=how)
     from utils import pay_cal  # 26.11: «Дата оплаты» в календаре → статус «Оплачено» (формула листа)
-    pay_cal.push(key, 'paid', date or datetime.date.today().isoformat())
+    try:
+        pay_cal.push(key, 'paid', iso, wait=True)
+    except Exception:
+        logging.exception('Оплата: не записали дату в календарь (ключ %s)', key)
 
 
 def check():
@@ -60,14 +66,39 @@ def check():
                                   'code': st.get('code')})
     dep = tochka.deposits(stm)  # 8.12: внесение наличных — в «Расчётный счёт» отдельной статьёй, не «поступление без счёта»
     tx = [t for t in tochka.incoming(stm) if t not in dep]
+    out_tx = []
     try:  # 30.11: списания → «Расчётный счёт» (учёт расходов по р/с)
         from utils import spend
-        spend.process(tochka.outgoing(stm) + dep)
+        out_tx = tochka.outgoing(stm)
+        spend.process(out_tx + dep)
     except Exception:
         logging.exception('Расходы по р/с')
+    try:  # 16.12: оплата счетов поставщиков по выписке (обещали в /scheta — раньше не работало)
+        from utils import supplier_bills as sb
+        bills_open = bank_store.load('supplier_bills') or {}
+        for o in out_tx:
+            try:
+                amt = float(o.get('amount') or 0)
+            except (TypeError, ValueError):
+                continue
+            for bid, rec in bills_open.items():
+                if rec.get('status') in ('paid', 'skip'):
+                    continue
+                try:
+                    rsum = float(str(rec.get('sum') or '0').replace(' ', '').replace('\xa0', '').replace(',', '.'))
+                except ValueError:
+                    continue
+                if o.get('inn') and str(rec.get('inn') or '') == str(o.get('inn')) and abs(rsum - amt) < 1:
+                    sb.put(bid, status='paid', paid_at=o.get('date'), paid_by='выписка')
+                    out.append(f'✅ Счёт поставщика №{rec.get("no") or bid} · {rec.get("who") or rec.get("name")}: '
+                               f'оплачен по выписке {str(o.get("date") or "")[:10]}')
+                    break
+    except Exception:
+        logging.exception('Счета поставщиков: оплата по выписке')
     first, seen = 'seen' not in st, set(st.get('seen', []))
     docs = bank_store.load('docs')
     unknown = []  # 2.12: «не нашёл» — только если и календарь не узнал (было: «оплачен счёт №78» и тут же «не нашёл»)
+    matched = set()  # 16.12: id поступлений, уже разобранных по docs — в pay_match/pay_split их не отдаём
     for t in tx:  # 2) выписка: поступления, которые банк к счёту не привязал (или без счёта)
         if t['id'] in seen:
             continue
@@ -76,23 +107,28 @@ def check():
             continue
         same = [k for k, d in docs.items() if d.get('inn') == t['inn'] and abs(float(d.get('amount') or 0) - float(t['amount'])) < 1]
         from utils.pay_split import bills_in  # 7.12: «Оплата по счёту № 81» — именно этот счёт, а не первый с той же суммой
-        named = [k for k in same if str(docs[k].get('bill_no')) in bills_in(t.get('purpose'))]
-        if named:  # 7.12: «Оплата по счёту № 81» — только счёт №81 (банк его уже сопоставил — второй с той же суммой не трогаем)
+        bills = bills_in(t.get('purpose'))
+        named = [k for k in same if str(docs[k].get('bill_no')) in bills]
+        if named:  # 7.12: «Оплата по счёту № 81» — только счёт №81 (банк его уже сопоставил — второй с той же суммой не тро
             same = named
+        elif bills:  # 16.12 (аудит): в назначении есть номера счетов, которых нет в docs — НЕ угадываем по сумме
+            unknown.append(t)
+            continue
         match = next((k for k in same if docs[k].get('status') != 'paid'), None)
         if same and not match:  # банк уже сопоставил этот счёт (сообщение «Оплачен счёт №…» выше)
+            matched.add(t['id'])
             continue
         if match:
             _paid(match, 'по выписке', t['date'])
+            matched.add(t['id'])
             d = docs[match]
             out.append(f'💰 Пришло {_rub(t["amount"])} ₽ от {t["name"]} — {d.get("name")}'
                        + (f', заказ №{d["track_id"]}' if d.get('track_id') else '') + ' оплачен')
         else:
             unknown.append(t)
-    matched = set()
-    try:  # 26.11: оплаты и в «Платёжный календарь» (там и рейсы без счёта из бота)
+    try:  # 26.11: оплаты и в «Платёжный календарь» (там и рейсы без счёта из бота) — только не разобранные по docs
         from utils import pay_match
-        out += pay_match.run(tx, matched)
+        out += pay_match.run(unknown, matched)
     except Exception:
         logging.exception('Платёжный календарь: оплаты из выписки')
     for t in unknown:
@@ -133,18 +169,32 @@ def unpaid():
 
 
 def summary_text(balance=None):
-    today = datetime.date.today().isoformat()
-    late = [(due, d) for due, k, d in unpaid() if due < today]
-    now = [(due, d) for due, k, d in unpaid() if due == today]
+    today = datetime.date.today()
+    # 16.12 (аудит): docs.due пуст у всех счетов (срок считается в календаре: H = G + K раб. дней) → просрочку
+    # и «срок сегодня» берём из «Платёжного календаря» (как /oplata), а не из docs.due.
+    late, now = [], []
+    try:
+        from gs import pay_calendar as pc
+        from utils import pay_view
+        for g, due, name, amount, note in pay_view.items(pc._ws().get_all_values(), today):
+            if g == 'late':
+                late.append((due, name, amount))
+            elif g == 'today':
+                now.append((due, name, amount))
+    except Exception:
+        logging.exception('Сводка: просрочка по календарю — fallback на docs')
+        iso = today.isoformat()
+        late = [(due, d.get('name'), _rub(d.get('amount'))) for due, k, d in unpaid() if due < iso]
+        now = [(due, d.get('name'), _rub(d.get('amount'))) for due, k, d in unpaid() if due == iso]
     rows = ['☀️ Деньги на сегодня']
     if balance is not None:
         rows.append(f'Остаток на счёте: {_rub(balance)} ₽')
     if late:
         rows.append('\n⏰ Просрочено:')
-        rows += [f'• {d.get("name")}: {_rub(d.get("amount"))} ₽, срок {_d(due)}' for due, d in late]
+        rows += [f'• {nm}: {amt} ₽, срок {_d(due)}' for due, nm, amt in late]
     if now:
         rows.append('\n📅 Срок сегодня:')
-        rows += [f'• {d.get("name")}: {_rub(d.get("amount"))} ₽' for due, d in now]
+        rows += [f'• {nm}: {amt} ₽' for due, nm, amt in now]
     if not late and not now:
         rows.append('Просрочек нет, сегодня сроков нет.')
     from utils.spend import yesterday_text  # 30.11: вчерашние списания по статьям
