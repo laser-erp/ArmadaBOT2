@@ -115,6 +115,13 @@ async def document(query: CallbackQuery, state: FSMContext, db: AsyncSession):
             await order_end(query, state, db, query.bot, track_id=str(track.id))
             return
         await update_tracking_status(db, int(track.id), 'unpay')
+        try:  # 16.12: связка бот → АРМАДА: «Без фото» без файлов тоже закрывает заказ
+            import datetime as _dt
+            from utils import armada_sync
+            _now = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=3))).strftime('%Y-%m-%dT%H:%M:00+03:00')
+            armada_sync.push_bg(track.id, end_odo=track.mileage, closed_at=_now)
+        except Exception:
+            logging.exception('АРМАДА: связка «Без фото» %s', track.id)
         rider = await get_rider_by_user_id(db, track.user_id)
         markup = await choose_menu(uid, db)
         write_document(str(track.id), "\u041d\u0435\u0442")
