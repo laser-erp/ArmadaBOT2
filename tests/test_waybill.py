@@ -9,6 +9,7 @@ STORE = {}
 sys.modules['utils.bank_store'] = types.SimpleNamespace(load=lambda k: STORE.get(k), save=STORE.__setitem__)
 import utils  # noqa: E402
 utils.bank_store = sys.modules['utils.bank_store']
+bank_store = sys.modules['utils.bank_store']
 from utils import waybill  # noqa: E402
 import pymupdf as fitz  # noqa: E402
 
@@ -57,3 +58,19 @@ waybill.note(8, control='03.12.2026 07:40, выпуск на линию разр
 _, pdf3, _ = waybill.close(8, 283200)
 assert 'выпуск на линию разрешён' in ' '.join(fitz.open(stream=pdf3, filetype='pdf')[0].get_text().split())
 print('OK2')
+
+# 16.12: перезапись фактов ЕТО (водитель прошёл на другой машине / после провала) и повтор «Открыть смену»
+n4, _ = waybill.make('М277НО198', 'Наволоцкий Е.Н.', uid=9)
+waybill.note(9, car='М277НО198', out_odo='100', fuel='1/4', control='03.12.2026 08:00, выпуск на линию не разрешён')
+waybill.note(9, car='О535МВ198', out_odo='120', fuel='1/2',
+             control='03.12.2026 09:00, выпуск на линию разрешён', replace=True)
+d9 = bank_store.load('waybill_day')['9']
+assert d9['car'] == 'О535МВ198' and d9['out_odo'] == '120' and d9['fuel'] == '1/2'
+assert 'выпуск на линию разрешён' in d9['control'] and 'не разрешён' not in d9['control'], d9
+waybill.note(9, out_time='03.12.2026 09:10')
+waybill.note(9, out_time='03.12.2026 10:00')  # повторный «Выехал» время не меняет
+assert bank_store.load('waybill_day')['9']['out_time'] == '03.12.2026 09:10'
+no_day, pdf_day = waybill.day(9)  # уже открытый лист — тот же номер, без нового
+assert no_day == n4 and pdf_day[:4] == b'%PDF' and (bank_store.load('waybill_no') or {})['n'] == n4
+assert 'выпуск на линию разрешён' in ' '.join(fitz.open(stream=pdf_day, filetype='pdf')[0].get_text().split())
+print('OK3 (replace/day)')

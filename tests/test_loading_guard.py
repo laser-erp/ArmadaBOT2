@@ -113,9 +113,10 @@ zlink.current_for = lambda uid: ('20261214-182824-250', 'Юнтолово, Ав�
 saved = {}
 
 
-async def fake_save(message, state, db, route):
+async def fake_save(message, state, db, route, user_id=None):
     saved['route'] = route
     saved['zv'] = (await state.get_data()).get('order_zv')
+    saved['user_id'] = user_id
 
 
 osave.save_order = fake_save
@@ -125,6 +126,7 @@ asyncio.run(start.loading(q3, State('mileage_to_track', {'car_number': 'М277Н�
 t3 = q3.message.sent[0][0]
 assert 'Маршрут из заявки' in t3 and 'Металлострой' in t3, t3
 assert saved.get('zv') == '20261214-182824-250' and 'Металлострой' in saved.get('route', ''), saved
+assert saved.get('user_id') == q3.from_user.id, saved  # 16.12: uid водителя, а не query.message.from_user (бот)
 # 4. то же, но заявки нет → напоминаем ввести маршрут, одометр заново не спрашиваем
 zlink.current_for = lambda uid: (None, None)
 saved.clear()

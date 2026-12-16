@@ -20,8 +20,9 @@ from handlers.user import start  # noqa: E402
 assert et.state(5) is None
 et.mark(5, True, datetime.date(2026, 12, 2))
 assert et.state(5) is None  # вчерашнее не считается
+assert et.driver(5) is None  # записей за сегодня ещё нет — миграция, можно смотреть car.eto
 et.mark(5, False)
-assert et.state(5) is False
+assert et.state(5) is False and et.driver(5) is False
 CARS = [types.SimpleNamespace(eto=True)]
 
 
@@ -37,7 +38,11 @@ q = types.SimpleNamespace(from_user=types.SimpleNamespace(id=5), message=types.S
 assert asyncio.run(start.eto_ok(q, None)) is False and 'неисправность' in SENT[-1]
 et.mark(5, True)
 assert asyncio.run(start.eto_ok(q, None)) is True
-q.from_user.id = 6  # записи нет — по отметке машины
+# 16.12: у водителя 6 записи нет, а записи eto_today за сегодня уже есть — по чужой машине не выезжаем
+q.from_user.id = 6
+assert asyncio.run(start.eto_ok(q, None)) is False and 'ЕТО не пройдено' in SENT[-1]
+# записей eto_today за сегодня ещё нет вовсе (миграция) — по отметке машины
+bank_store.save('eto_day', {})
 assert asyncio.run(start.eto_ok(q, None)) is True
 CARS[0].eto = False
 assert asyncio.run(start.eto_ok(q, None)) is False and 'ЕТО не пройдено' in SENT[-1]

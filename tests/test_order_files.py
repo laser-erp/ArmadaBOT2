@@ -11,7 +11,7 @@ sys.path.insert(0, ROOT)
 # модуль грузим по пути, минуя handlers/user/__init__ (он тянет Google и config.py)
 import importlib.util  # noqa: E402
 kb = types.ModuleType('keyboard.key_user')
-kb.close_order = lambda: 'KB'
+kb.close_order = lambda *a, **kw: 'KB'
 sys.modules['keyboard.key_user'] = kb
 spec = importlib.util.spec_from_file_location('order_files', os.path.join(ROOT, 'handlers', 'user', 'order_files.py'))
 of = importlib.util.module_from_spec(spec)
