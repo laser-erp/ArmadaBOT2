@@ -92,12 +92,24 @@ async def screen(message, key, state):
     doc, gr, _ = await _state(state, key)
     # 16.12 (Евгений: «а почему снова это? я же уже сформировал счета»): это НЕ пересоздание счёта/акта —
     # здесь выбираем, что вложить в письмо заказчику (отправка), либо отмечаем «уже отправил сам».
+    already = ''
+    try:
+        from utils import bank_store as _bs
+        _d = (_bs.load('docs') or {}).get(key, {})
+        if _d.get('docs_sent') or _d.get('docs_got'):
+            already = '\n✅ Документы уже отмечены: ' + ', '.join(
+                x for x in (f'отправлены {_d.get("docs_sent")}' if _d.get('docs_sent') else '',
+                            f'получены {_d.get("docs_got")}' if _d.get('docs_got') else '') if x) \
+                + '. Переслать письмом ещё раз?'
+    except Exception:
+        already = ''
     head = (f'📤 Отправить письмом {doc.get("name", "заказчику")}? Счёт и акт уже сформированы — '
-            'выберите, что вложить в письмо (по одному или всё сразу).')
+            'выберите, что вложить в письмо (по одному или всё сразу).' + already)
     if 'd' not in gr:
         head += '\nФайлов от водителя по этому заказу нет.'
     kb = keyboard(key, gr, [])
-    kb.row(_btn('✅ Уже отправил сам — отметить дату', f'bkp_k_{key}'))  # 16.12: без отправки ботом
+    kb.row(_btn('📨 Отправил по ЭДО — сегодня', f'bke_{key}'),  # 16.12: по ЭДО — одной кнопкой
+           _btn('✅ Уже отправил сам — отметить дату', f'bkp_k_{key}'))  # 16.12: без отправки ботом
     await message.answer(head, reply_markup=kb)
 
 

@@ -144,17 +144,23 @@ def mark_scans(track_id, text):
     return row
 
 
+def add_scans_row(row, text):
+    """16.12: дописать к O (столбец «Фото документов по e-mail») в строку, не затирая прежнюю пометку."""
+    if not row:
+        return 0
+    rows = _ws().get_all_values()
+    old = str((rows[row - 1] + [''] * 20)[14]).strip() if row - 1 < len(rows) else ''
+    if text and text not in old:
+        put(row, 'scans', (old + '; ' + text) if old else text)
+    return row
+
+
 def add_scans(track_id, text):
     """16.12: дописать к O, не затирая прежнюю пометку (напр. «11.12 трек … → почта»): «старое; новое»."""
     main_row, _ = _main_row(track_id)
     rows = _ws().get_all_values()
     row = row_of_trip(rows, main_row)
-    if not row:
-        return 0
-    old = str((rows[row - 1] + [''] * 20)[14]).strip()
-    if text and text not in old:
-        put(row, 'scans', (old + '; ' + text) if old else text)
-    return row
+    return add_scans_row(row, text) if row else 0
 
 
 def unpaid_rows():

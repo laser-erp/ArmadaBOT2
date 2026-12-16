@@ -81,8 +81,46 @@ async def pick(query: CallbackQuery, state: FSMContext):
                 'Когда заказчик получил? От этой даты пойдёт срок оплаты.')
     else:
         head = f'📮 №{d.get("bill_no")} · {d.get("name")}: когда отправили документы?'
+    m.add(_btn('📨 Отправил по ЭДО — сегодня', f'bke_{key}'))  # 16.12: счёт и акт по ЭДО — одной кнопкой (F=G=сегодня)
     m.add(_btn('🚫 Отправлять документы не нужно', 'bkp_none'))  # 8.12 (Евгений): ЭДО / наличные / заказчику не нужны
     await query.message.answer(head, reply_markup=back_btn.add(m))
+
+
+async def edo(query: CallbackQuery):
+    """16.12 (Евгений: «а что в итоге с кнопкой отправил по ЭДО?»): «📨 Отправил по ЭДО — сегодня» — одной кнопкой:
+    счёт и акт отправлены и получены сегодня по ЭДО → в календаре F=G=сегодня, M=«ЭДО (не почта)», в O — пометка;
+    в docs — docs_sent/docs_got (из «Документы: отправили / получили» уходит)."""
+    key = query.data[len('bke_'):]
+    d = (bank_store.load('docs') or {}).get(key)
+    if not d:
+        await query.message.answer('Счёт не нашёл.')
+        return
+    today = datetime.date.today()
+    iso = today.isoformat()
+    pay_cal.mark(key, 'sent', iso)
+    pay_cal.mark(key, 'got', iso)
+    try:
+        from gs import pay_calendar
+        rec = (bank_store.load('docs') or {}).get(key, d)
+        row = pay_cal.verified_row(key, rec)
+        if row:
+            cur = pay_calendar._ws().get(f'M{row}')[0][0]
+            if not re.fullmatch(r'\d{14}', re.sub(r'\D', '', str(cur or ''))):
+                pay_calendar.put(row, 'track', 'ЭДО (не почта)')
+            pay_calendar.add_scans_row(row, f'{today:%d.%m.%Y} счёт и акт по ЭДО')
+    except Exception:
+        logging.exception('ЭДО: пометки в календаре (№%s)', d.get('bill_no'))
+    try:
+        await query.answer()
+    except Exception:
+        pass
+    try:
+        await query.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await query.message.answer(
+        f'✅ №{d.get("bill_no")} · {d.get("name")}: отмечено — счёт и акт отправлены по ЭДО {today:%d.%m.%Y}. '
+        'В календаре: отправка и получение — сегодня, «ЭДО (не почта)».')
 
 
 async def none(query: CallbackQuery, state: FSMContext):
@@ -185,6 +223,7 @@ def register_bank_post(dp: Dispatcher):
     dp.register_callback_query_handler(pick, lambda c: c.data.startswith('bkp_k_'), state='*')
     dp.register_callback_query_handler(resend, lambda c: c.data == 'bkp_resend', state='*')
     dp.register_callback_query_handler(none, lambda c: c.data == 'bkp_none', state='*')
+    dp.register_callback_query_handler(edo, lambda c: c.data.startswith('bke_'), state='*')  # 16.12: отправил по ЭДО — сегодня
     dp.register_callback_query_handler(day, lambda c: c.data.startswith('bkp_d_'), state='*')
     dp.register_callback_query_handler(ask_track, lambda c: c.data == 'bkp_tr', state='*')
     dp.register_callback_query_handler(no_track, lambda c: c.data == 'bkp_notr', state='*')
