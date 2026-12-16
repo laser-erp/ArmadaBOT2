@@ -106,6 +106,9 @@ def _facts(tid, extra):
         f['cargo'] = uf.get('cargo_condition') or ''
         f['remarks'] = uf.get('remarks') or ''
     f.update({k: v for k, v in extra.items() if v not in (None, '')})
+    for k in ('depart_at', 'arrive_at', 'closed_at'):  # '2026-12-16T13:02' → ISO с поясом МСК
+        if f.get(k):
+            f[k] = _iso_tt(f[k])
     return f
 
 
