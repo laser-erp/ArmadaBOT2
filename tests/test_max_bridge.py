@@ -126,7 +126,8 @@ async def main():
     assert GOT['start'] == 555, GOT
     await bot.send_message(555, 'админу в MAX')
     assert SENT[-1][1] == 'админу в MAX' and SENT[-1][0] == 42, SENT[-1]
-    assert SENT[-1][2][0]['payload']['buttons'][0][0]['payload'] == 'max_menu'  # без своих кнопок — «☰ Меню»
+    # 16.12: без своих кнопок — «🗑 Убрать» и «☰ Меню» (раньше один «☰ Меню»)
+    assert [r[0]['payload'] for r in SENT[-1][2][0]['payload']['buttons']] == ['delmsg', 'max_menu'], SENT[-1]
     code2 = store.new_code(777)  # перепривязка к другому аккаунту Telegram
     await routing.one(dp, {'update_type': 'message_created', 'message': {**msg, 'body': {'mid': 'mid.5', 'text': code2}}})
     assert store.uid(42) == 777 and '✅' in SENT[-1][1], SENT[-1]
@@ -244,7 +245,9 @@ print('OK upd menu')
 # 3.12: есть «Назад» — «☰ Меню» не добавляем
 from maxbot.outgoing import with_menu as _wm  # noqa: E402
 _kb = {'type': 'inline_keyboard', 'payload': {'buttons': [[{'type': 'callback', 'text': '🔙 Назад', 'payload': 'menu_close'}]]}}
-assert len(_wm(_kb)['payload']['buttons']) == 1
+# 16.12: к «Назад» добавляется только «🗑 Убрать», без «☰ Меню» (итого 2 ряда)
+assert [r[0]['payload'] for r in _wm(_kb)['payload']['buttons']] == ['menu_close', 'delmsg']
 _kb2 = {'type': 'inline_keyboard', 'payload': {'buttons': [[{'type': 'callback', 'text': 'Да', 'payload': 'x'}]]}}
-assert len(_wm(_kb2)['payload']['buttons']) == 2
+# 16.12: свои кнопки + «🗑 Убрать» + «☰ Меню» (3 ряда)
+assert [r[0]['payload'] for r in _wm(_kb2)['payload']['buttons']] == ['x', 'delmsg', 'max_menu']
 print('OK back')

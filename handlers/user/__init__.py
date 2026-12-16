@@ -8,6 +8,7 @@ from handlers.user.menu_commands import register_menu_commands
 from handlers.user.expense import register_user_expense
 from handlers.user.zayavka_accept import register_user_zayavka_accept
 from handlers.user.wait_hint import register_wait_hint
+from handlers.user.msg_delete import register_user_msg_delete
 
 
 def register_user(dp: Dispatcher):
@@ -19,4 +20,5 @@ def register_user(dp: Dispatcher):
     register_user_shift(dp)
     register_user_tracking(dp)
     register_user_zayavka_accept(dp)
+    register_user_msg_delete(dp)  # 16.12: «🗑 Убрать» — до fallback-подсказки
     register_wait_hint(dp)  # 15.12: последним — если кнопка не обработана, сказать, чего ждёт бот
