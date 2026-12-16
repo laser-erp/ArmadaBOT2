@@ -64,7 +64,14 @@ assert marks == [([21], '80204028171056', 'k79812039101@yandex.ru', '197348'),
                  ([24], '80204028171087', 'k79812039101@yandex.ru', '197348')], marks
 
 # 4) notify: письмо ушло → админу сообщение; track_arrive = sent:<адрес>
-ta.send = lambda tid, track: 'k79812039101@yandex.ru'
+def fake_send(tid, track):  # как настоящий send: помечает track_arrive и возвращает адрес
+    arrived = bank_store.load('track_arrive')
+    arrived[track] = 'sent:k79812039101@yandex.ru'
+    bank_store.save('track_arrive', arrived)
+    return 'k79812039101@yandex.ru'
+
+
+ta.send = fake_send
 import handlers.admin.receipt_send as rs  # noqa: E402
 rs._row_info = lambda row: ('Счёт №85', 21)
 
