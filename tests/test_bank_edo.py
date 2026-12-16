@@ -33,7 +33,13 @@ pc.put = lambda row, what, val: PUT.append((row, what, val))
 pc.add_scans_row = lambda row, text: SCANS.append((row, text))
 pc.clear_trip = lambda t: None
 bp.pay_cal.verified_row = lambda key, rec: 36
-bp.pay_cal.mark = lambda key, what, val: SET.append((key, what, val))
+def _fake_mark(key, what, val):
+    SET.append((key, what, val))
+    field = {'sent': 'docs_sent', 'got': 'docs_got', 'track': 'track', 'post': 'post_cost'}[what]
+    bank_store.save_doc(key, **{field: val})
+
+
+bp.pay_cal.mark = _fake_mark
 
 MSGS = []
 
