@@ -43,8 +43,11 @@ class WS:
             r = int(row) - 1
             while len(self.rows) <= r:
                 self.rows.append([])
-            self.rows[r] = (list(self.rows[r]) + [''] * 14)[:14]
+            self.rows[r] = (list(self.rows[r]) + [''] * 20)[:20]
             self.rows[r][ord(c) - 65] = v
+
+    def acell(self, a):
+        return types.SimpleNamespace(value=self.cells.get(a, ''))
 
 
 ws = WS()
@@ -85,7 +88,7 @@ pay_cal.push('z1', 'sent', '2026-11-26', wait=True)
 pay_cal.mark('z1', 'sent', '2026-11-26')
 assert bank_store.load('docs')['z1']['docs_sent'] == '2026-11-26' and [d['bill_no'] for d in not_sent()] == ['78']
 pay_cal.push('z2', wait=True)  # нет cal_row — строка создаётся
-assert bank_store.load('docs')['z2']['cal_row'] == 11, bank_store.load('docs')['z2']
+assert bank_store.load('docs')['z2']['cal_row'] == 10, bank_store.load('docs')['z2']  # 16.12: строка уже есть (счёт №78) — не дублируем
 bank_store.save_doc('z1', docs_got='2026-11-28')
 assert [k for k, d in waiting()] == ['z2']
 from handlers.admin.bank_jobs import summary_text  # noqa: E402
@@ -150,3 +153,42 @@ mir = ('18. Стоимость перевозки 1(одного) а\\м 10 000�
 h = act_text.term_hint(mir)
 assert h.startswith('10 000р. без НДС по оригиналу') and h.endswith('5-7 р/д') and act_text.term_days(h) == 7, h
 print('OK календарь из заявки')
+
+# 16.12 (аудит 2.10): поиск строки по номеру счёта (а не по точному названию); ручные H/J не затираем;
+# O (сканы) дописываем, а не перезаписываем.
+ws2 = WS()
+ws2.cells = {}
+ws2.rows = [['Платёжный календарь'], ['…'], [], ['Итоги'], ['', '', '7 000 ₽'], [],
+            ['№ заказа за день', 'Дата рейса', 'Заказчик', 'Сумма, ₽']] + [
+    ['1', '15.12.2026', 'ИП Мирончук', '9 800 ₽', 'Счёт №85; 4 раб. дня с получения документов', '', '',
+     '21.12.2026', '', 'Прибыло в место вручения', '4', '831', '80204028171056', '', '11.12 трек 123 → почта'],
+    ['1', '15.12.2026', 'ООО «Артдекор»', '10 000 ₽', 'Счёт №90; 4 раб. дня с получения документов', '16.12.2026',
+     '16.12.2026', '21.12.2026', '', '=IF(AND(C9="";D9="");"";IF(I9<>"";"Оплачено";"Срок идёт"))', '4', '832',
+     'ЭДО (не почта)', '', '16.12.2026 счёт и акт по ЭДО']]
+book.worksheet = lambda n: ws2 if n == 'Платёжный календарь' else None
+gs.gs.find_id = lambda i: 831
+# строка 8: в E «Счёт №85», в C «ИП Мирончук»; реквизиты полные, H — ручной срок, J — почтовый статус
+n = len(ws2.rows)
+r = pc.add({'bill_no': '85', 'track_id': '27', 'name': 'ИП Мирончук Константин Олегович', 'amount': 9800,
+            'term': '5', 'load_date': '15.12.2026'})
+assert r == 8 and len(ws2.rows) == n, (r, len(ws2.rows), n)  # нашли ту же строку по номеру счёта, новую не создали
+assert ws2.cells['C8'] == 'ИП Мирончук Константин Олегович'
+assert 'H8' not in ws2.cells and 'J8' not in ws2.cells, ws2.cells  # ручные H и J не перезаписаны
+assert ws2.rows[7][7] == '21.12.2026' and ws2.rows[7][9] == 'Прибыло в место вручения'
+# строка 9: H ручной (не трогаем), J — формула (её можно обновить)
+gs.gs.find_id = lambda i: 832
+r = pc.add({'bill_no': '90', 'track_id': '28', 'name': 'ООО «Артдекор»', 'amount': 10000, 'term': '5',
+            'load_date': '15.12.2026', 'docs_sent': '2026-12-16', 'docs_got': '2026-12-16'})
+assert r == 9 and 'H9' not in ws2.cells and ws2.cells['J9'].startswith('=IF(AND(C9'), ws2.cells
+assert ws2.cells['F9'] == '16.12.2026' and ws2.cells['G9'] == '16.12.2026'
+# O: дописывание (add_scans_row, put('scans'), mark_scans) — прежняя пометка сохраняется
+assert pc.add_scans_row(8, '16.12 письмо прибыло в отделение') == 8
+assert ws2.cells['O8'] == '11.12 трек 123 → почта; 16.12 письмо прибыло в отделение', ws2.cells['O8']
+pc.put(8, 'scans', 'ещё пометка')
+assert ws2.cells['O8'].endswith('; ещё пометка') and ws2.cells['O8'].startswith('11.12 трек 123')
+gs.gs.find_id = lambda i: 831
+assert pc.mark_scans('27', '16.12 трек 456 → почта') == 8
+assert ws2.cells['O8'].endswith('; 16.12 трек 456 → почта') and '11.12 трек 123' in ws2.cells['O8'], ws2.cells['O8']
+pc.add_scans_row(8, '16.12 трек 456 → почта')  # повторно — не дублируем
+assert ws2.cells['O8'].count('16.12 трек 456 → почта') == 1, ws2.cells['O8']
+print('OK: календарь — поиск по счёту, ручные H/J целы, O дописывается')

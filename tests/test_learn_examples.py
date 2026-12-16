@@ -54,4 +54,11 @@ llm_fields._ask, llm_fields._cfg = fake_ask, lambda: ('k', 'f', 'm')
 out, used = llm_fields.fill('текст', {'inn': '9713019667', 'load': 'Екатериновка', 'unload': 'Новгородская 6', 'price': 7500})
 assert SEEN['examples'] and 'unload' in SEEN['want'] and used == ['cargo'], (SEEN, used)
 assert out['unload'] == 'Новгородская 6' and any('Шушары' in d for d in out['doubt']), out
+# 16.12 (аудит 3.3): полные формы организаций — как ООО/ИП (поиск образцов и сравнение заказчика)
+assert le.norm('Общество с ограниченной ответственностью «Ракета»') == le.norm('ООО «Ракета»') == 'ракета'
+assert le.norm('Индивидуальный предприниматель Лунев Алексей') == le.norm('ИП Лунев Алексей')
+le._save(le.load() + [{'track_id': '99', 'inn': '', 'customer': 'Общество с ограниченной ответственностью «Ромашка»',
+                       'fields': {}, 'diff': []}])
+assert [e['track_id'] for e in le.examples_for('', 'ООО «Ромашка»')] == ['99']
+assert le.same('customer', 'ООО «Ромашка»', 'Общество с ограниченной ответственностью «Ромашка»')
 print('OK')

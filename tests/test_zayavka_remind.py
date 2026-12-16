@@ -26,6 +26,17 @@ assert zr.due({**acc, 'evening_done': True, 'before_done': True}, at('2026-11-25
 assert zr.due(acc, at('2026-11-25 10:30')) == [], 'загрузка прошла — не напоминаем'
 assert zr.due({**acc, 'sent_at': '2026-11-24 20:00'}, at('2026-11-24 20:05')) == [], 'отправили после 19:00 — вечером не дублируем'
 assert zr.due({**base, 'replaced_by': 'x'}, at('2026-11-24 13:01')) == []
+# 16.12 (аудит 2.16): отменённая/закрытая/начатая заявка не напоминается
+assert zr.due({**acc, 'cancelled': True}, at('2026-11-24 19:02')) == []
+assert zr.due({**acc, 'done': True}, at('2026-11-24 19:02')) == []
+assert zr.due({**acc, 'track_id': 20}, at('2026-11-24 19:02')) == []
+assert zr.due({**base, 'cancelled': True}, at('2026-11-24 12:31')) == []
+# is_open: отменённая заявка не считается открытой
+from utils import zayavka_queue as zq  # noqa: E402
+openm = {'sent': True, 'sent_at': '2026-11-24 12:00', 'message_id': 7, 'fields': {'date': '25.11.2026', 'time': '10:00'}}
+assert zq.is_open(openm, now)
+assert not zq.is_open({**openm, 'cancelled': True}, now)
+assert not zq.is_open({**openm, 'done': True}, now)
 print(zr.text('evening', acc)); print(zr.text('warn', base))
 assert 'Завтра в 10:00' in zr.text('evening', acc) and 'Контакт: Пётр' in zr.text('evening', acc)
 print('OK')

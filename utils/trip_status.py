@@ -5,8 +5,10 @@
 """
 import json
 import os
+import threading
 
 FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'files', 'trip_status.json')
+_LOCK = threading.RLock()  # 16.12 (аудит 3.5): запись под локом, атомарная замена tmp → os.replace
 
 
 def _load():
@@ -23,8 +25,17 @@ _status = _load()
 def _save():
     try:
         os.makedirs(os.path.dirname(FILE), exist_ok=True)
-        with open(FILE, 'w', encoding='utf-8') as f:
-            json.dump({str(k): v for k, v in _status.items()}, f)
+        tmp = f'{FILE}.{os.getpid()}.{threading.get_ident()}.tmp'
+        try:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump({str(k): v for k, v in _status.items()}, f)
+            os.replace(tmp, FILE)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     except OSError:
         pass
 
@@ -34,8 +45,9 @@ def get(user_id):
 
 
 def _set(user_id, value):
-    _status[user_id] = value
-    _save()
+    with _LOCK:
+        _status[user_id] = value
+        _save()
 
 
 def set_departed(user_id):
@@ -85,5 +97,6 @@ def busy(user_id):
 
 
 def reset(user_id):
-    _status.pop(user_id, None)
-    _save()
+    with _LOCK:
+        _status.pop(user_id, None)
+        _save()

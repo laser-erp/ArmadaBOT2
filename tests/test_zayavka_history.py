@@ -55,4 +55,15 @@ assert got3['load_contact'] == '' and src3 == {}, (got3, src3)
 have = dict(new, load_contact='Свой контакт +79990000000')
 got4, src4 = zh.fill(have, '20261216-120003-000')
 assert got4['load_contact'] == 'Свой контакт +79990000000' and 'load_contact' not in src4, src4
-print('ok: контакты/адреса/ставка подставляются из прошлой заявки того же заказчика; чужое не берём')
+
+# 6) 16.12 (аудит 2.15): разные ИНН при одинаковом названии — это разные контрагенты, данные не подставляем
+a = {'customer': 'ООО «Ромашка»', 'inn': '7800000001'}
+b = {'customer': 'ООО «Ромашка»', 'inn': '7800000002'}
+assert not zh.same_customer(a, b)
+assert zh.same_customer(a, {'customer': 'Общество с ограниченной ответственностью «Ромашка»', 'inn': '7800000001'})
+assert zh.same_customer({'customer': 'ООО «Ромашка»'}, {'customer': 'ООО Ромашка', 'inn': ''})  # ИНН нет — по названию
+other_inn = {'customer': "ООО 'Артдекор'", 'inn': '7814717699', 'load': ADDR_L, 'unload': ADDR_U,
+             'load_contact': '', 'unload_contact': '', 'price': '', 'nds': ''}
+got5, src5 = zh.fill(other_inn, '20261216-120004-000')
+assert got5['load_contact'] == '' and got5['unload_contact'] == '' and got5['price'] == '' and src5 == {}, (got5, src5)
+print('ok: контакты/адреса/ставка подставляются из прошлой заявки того же заказчика; чужое не берём; разные ИНН — разные')

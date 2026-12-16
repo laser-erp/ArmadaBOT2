@@ -38,7 +38,7 @@ def _soap(track, login, password):
 
 API_URL = 'https://postapi.pochta.ru/tracking/api/external/v1/info'
 GOT = r'(?i)^\s*(?:вручен[оа]|вручен|вручение\s+адресату)\b'  # 16.12: только «Вручено»/«Вручение адресату»; НЕ «Вручение разрешено» (оно до вручения!) и не «место вручения»
-SENT = r'(?i)при[её]м|принят'
+SENT = r'(?i)^\s*(?:принят[оа]?|при[её]м)\b'  # 16.12: только «Принято/Приём/Принято в отделении связи», НЕ «Покинуло место приема»
 NOT_YET = r'(?i)не\s+принят|присвоен\s+трек'
 
 
@@ -57,10 +57,14 @@ def _api(track, token):
                 text = ' '.join(str(item.get(k) or '') for k in ('humanStatus', 'humanOperationStatus')).strip()
                 date = str(item.get('date') or '')[:10]
                 if re.match(r'\d{4}-\d{2}-\d{2}', date):  # код операции Почты: 1 — приём, 2 — вручение
-                    kind = item.get('operationType') if item.get('operationType') in (1, 2) else \
-                        2 if re.search(GOT, text) else 1 if re.search(SENT, text) else 0
                     if re.search(NOT_YET, text):  # 2.12: «Присвоен трек-номер, отправление ещё не принято» — не отправлено
                         kind = 0
+                    elif re.search(GOT, text):
+                        kind = 2
+                    elif re.search(SENT, text):  # 16.12: kind=1 только «Принято/Приём»
+                        kind = 1
+                    else:  # код операции Почты: 1 — приём, 2 — вручение; остальное — 0 (прибытие/неудача/разрешено)
+                        kind = item.get('operationType') if item.get('operationType') in (1, 2) else 0
                     out.append((kind, date, text[:80]))
             for v in x.values():
                 if isinstance(v, (dict, list)):
@@ -98,7 +102,8 @@ def _web(track):
 def _otpravka(track):
     """7.12 (Евгений: «отправляли через Почту Бизнес — узнай там»): письма, оформленные ботом через «Почта Бизнес»,
     видны в его же API: GET /1.0/shipment/search?query=трек → последняя операция (человеческое название). Публичный трекинг
-    на такие треки отвечает 500. → [(тип, дата, название)], тип 1 — принято (любая операция после приёма), 2 — вручено."""
+    на такие треки отвечает 500. → [(тип, дата, название)], тип 1 — только «Принято/Приём», 2 — вручено;
+    прибытие/неудача/«вручение разрешено» — тип 0 (16.12: раньше любой статус кроме вручения был 1 → F бралась из прибытия)."""
     from utils import pochta_otpravka as po
     if not po.ready():
         return []
@@ -109,7 +114,7 @@ def _otpravka(track):
         text = str(x.get('human-operation-name') or '').strip()
         date = str(x.get('arrival-date') or '')[:10]
         if text and re.match(r'\d{4}-\d{2}-\d{2}', date):
-            out.append((2 if re.search(GOT, text) else 1, date, text[:80]))
+            out.append((2 if re.search(GOT, text) else 1 if re.search(SENT, text) else 0, date, text[:80]))
     return out
 
 
@@ -156,7 +161,7 @@ FAIL = r'(?i)неудачн\w*\s+попытк'  # 8.12: «Неудачная п�
 FAILS = []  # (строка календаря, заказчик, трек, статус)
 OFFERS = []  # 7.12: письмо «в пути» (первый статус на почте) → предложить отправить трек заказчику (utils/scheduler)
 ARRIVES = []  # 16.12 (Евгений: «бот отправлял Мирончуку, что письма прибыли в отделение?»): письмо ждёт в отделении → заказчику письмо само
-ARRIVE = r'(?i)(прибыло\s+в\s+место\s+вручения|ожидает\s+адресата|вручение\s+разрешено)'
+ARRIVE = r'(?i)(прибыло\s+в\s+место\s+вручения|ожидает\s+адресата)'  # 16.12: без «вручение разрешено» — оно может прийти раньше, чем письмо в отделении
 
 
 def take_fails():

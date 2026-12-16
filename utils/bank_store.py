@@ -7,8 +7,10 @@ closed.json — дата закрытия заказа водителем (= д�
 """
 import json
 import os
+import threading
 
 BASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'files', 'bank')
+_LOCK = threading.RLock()  # 26.11: календарь пишет из фонового потока — не затирать друг друга; 16.12: и save()
 
 
 def _path(name):
@@ -25,18 +27,26 @@ def load(name):
 
 
 def save(name, data):
-    tmp = _path(name) + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, _path(name))
+    """Атомарно (уникальный tmp → os.replace) и под локом: общий .tmp двух потоков/процессов не бьётся,
+    читатель не видит недописанный JSON (16.12, аудит 3.5)."""
+    path = _path(name)
+    with _LOCK:
+        tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
+        try:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return data
 
 
 def doc(key):
     return load('docs').get(str(key), {})
-
-
-_LOCK = __import__('threading').Lock()  # 26.11: календарь пишет из фонового потока — не затирать друг друга
 
 
 def save_doc(_key, **changes):

@@ -72,9 +72,18 @@ def planned(track_id=None, uid=None, now=None):
 
 
 def arrival(track_id):
-    """Начало отсчёта: время подачи из заявки, иначе отметка «На загрузке» → ISO 'ГГГГ-ММ-ДДTЧЧ:ММ' или ''."""
+    """Начало отсчёта: время подачи из заявки, если его дата совпадает с датой окончания (или сегодня);
+    иначе — фактическая отметка «На загрузке» → ISO 'ГГГГ-ММ-ДДTЧЧ:ММ' или ''.
+    16.12 (аудит 1.15): в заявке бывает вчерашняя дата (у АртДекор в PDF 15.12 вместо 16.12) — не считаем
+    часы от неё (+24 ч): при расхождении дат плана и финиша берём фактическое прибытие."""
+    rec = get(track_id)
     p = planned(track_id)
-    return p.strftime(FMT) if p else (get(track_id).get('arrive') or '')
+    if p:
+        finish = rec.get('finish') or ''
+        day = finish[:10] if finish else datetime.date.today().isoformat()
+        if p.date().isoformat() == day:
+            return p.strftime(FMT)
+    return rec.get('arrive') or ''
 
 
 def hours(track_id):

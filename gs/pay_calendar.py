@@ -78,17 +78,35 @@ def row_of_trip(rows, main_row):
     return None
 
 
+def _row_by_data(rows, rec, main_row=''):
+    """Строка календаря счёта по данным: номер счёта (E, «Счёт №…») или рейс (L) — как pay_cal.verified_row."""
+    from utils import sent_sync
+    try:
+        by_main, by_bill, _ = sent_sync.index(rows, [])
+    except Exception:
+        return None
+    tid = str(rec.get('track_id') or '')
+    last = {tid: main_row} if tid and main_row else {}
+    return sent_sync.row_of(rec, by_main, by_bill, last)
+
+
 def add(rec):
-    """Новая строка по счёту → номер строки. Уже есть (rec['cal_row'] и заказчик совпадает) — обновить её."""
+    """Новая строка по счёту → номер строки. Уже есть — обновить её.
+    16.12 (аудит 2.10): строку ищем по номеру счёта/рейсу (а не только по точному названию заказчика),
+    ручные H/J не перезаписываем (только пустые/формулы)."""
     ws = _ws()
     rows = ws.get_all_values()
-    i = rec.get('cal_row')
     try:
         main_row, day_no = _main_row(rec.get('track_id'))
     except Exception:
         main_row, day_no = '', ''
-    if not (i and i <= len(rows) and (rows[i - 1] + [''] * 3)[2] == rec.get('name')):
-        i = row_of_trip(rows, main_row) or free_row(rows)  # 1.12: строка рейса уже есть (с закрытия) — обновить её
+    found = _row_by_data(rows, rec, main_row)
+    if found:
+        i = found
+    else:
+        i = rec.get('cal_row')
+        if not (i and i <= len(rows) and (rows[i - 1] + [''] * 3)[2] == rec.get('name')):
+            i = row_of_trip(rows, main_row) or free_row(rows)  # 1.12: строка рейса уже есть (с закрытия) — обновить её
     # 1.12: свободная строка — это подсказка «Новая строка: …» (ячейки A:L объединены — всё, что пишем в B–L, пропадает;
     # так «Ракета» осталась пустой) → вставить чистую строку над подсказкой; и снять объединение на всякий случай
     if str((rows[i - 1] if i <= len(rows) else [''])[0]).startswith('Новая строка'):
@@ -117,30 +135,41 @@ def add(rec):
         except Exception:
             pass
     h = f'=IF(G{i}="";"";G{i}+30)' if str(rec.get('term')) == '30c' else f'=IF(OR(G{i}="";K{i}="");"";WORKDAY(G{i};K{i};Праздники!$A$2:$A$300))'
-    ws.update(f'H{i}', [[h]], value_input_option='USER_ENTERED')
-    ws.update(f'J{i}', [[STATUS.format(r=i)]], value_input_option='USER_ENTERED')
+    # 16.12 (аудит 2.10): ручные H (срок) и J (статус письма/оплаты) не затираем — пишем только пустое или формулу
+    old_h, old_j = str(old[7]).strip(), str(old[9]).strip()
+    if not old_h or old_h.startswith('='):
+        ws.update(f'H{i}', [[h]], value_input_option='USER_ENTERED')
+    if not old_j or old_j.startswith('='):
+        ws.update(f'J{i}', [[STATUS.format(r=i)]], value_input_option='USER_ENTERED')
     return i
 
 
+def _scans_write(row, text):
+    """Записать O как есть (шапка столбца — если её ещё нет)."""
+    ws = _ws()
+    if not (ws.acell('O7').value or '').strip():
+        ws.update('O7', [['Фото документов по e-mail']], value_input_option='USER_ENTERED')  # слова Евгения 1.12
+    ws.update(f'O{row}', [[str(text or '')]], value_input_option='USER_ENTERED')
+
+
 def put(row, what, value):
-    """what: 'sent' | 'got' | 'paid' (дата) или 'track' (текст)."""
-    val = "'" + str(value) if what == 'track' else value if what in ('post', 'scans', 'post_online') else ru(value)  # трек — текстом
-    if what == 'scans':  # 1.12: новый столбец O «Сканы/фото по почте» — шапка, если её ещё нет
-        ws = _ws()
-        if not (ws.acell('O7').value or '').strip():
-            ws.update('O7', [['Фото документов по e-mail']])  # слова Евгения 1.12
-        ws.update(f'O{row}', [[val]], value_input_option='USER_ENTERED')
+    """what: 'sent' | 'got' | 'paid' (дата), 'track' (текст) или 'scans' (O).
+    16.12 (аудит 2.10): 'scans' дописывается к прежней пометке, а не затирает её."""
+    if what == 'scans':
+        add_scans_row(row, value)
         return
+    val = "'" + str(value) if what == 'track' else value if what in ('post', 'post_online') else ru(value)  # трек — текстом
     _ws().update(f'{COLS[what]}{row}', [[val]], value_input_option='USER_ENTERED')
 
 
 def mark_scans(track_id, text):
-    """1.12 (Евгений: «пометил где-нибудь, что „Ракете“ фото уже отправили?»): строка рейса (по столбцу L) → O."""
+    """1.12 (Евгений: «пометил где-нибудь, что „Ракете“ фото уже отправили?»): строка рейса (по столбцу L) → O.
+    16.12: дописывает к прежней пометке (совместимо со старыми вызовами)."""
     main_row, _ = _main_row(track_id)
     rows = _ws().get_all_values()
     row = row_of_trip(rows, main_row)
     if row:
-        put(row, 'scans', text)
+        add_scans_row(row, text)
     return row
 
 
@@ -151,7 +180,7 @@ def add_scans_row(row, text):
     rows = _ws().get_all_values()
     old = str((rows[row - 1] + [''] * 20)[14]).strip() if row - 1 < len(rows) else ''
     if text and text not in old:
-        put(row, 'scans', (old + '; ' + text) if old else text)
+        _scans_write(row, (old + '; ' + text) if old else text)
     return row
 
 

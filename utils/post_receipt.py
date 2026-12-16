@@ -98,11 +98,17 @@ def _dist1(a, b):
     return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
 
 
+def norm(x):
+    """Название без ООО/ИП, кавычек и регистра — как gs.customers.norm, без подключения к таблице.
+    16.12: убираем и полные формы («общество с ограниченной ответственностью», «индивидуальный предприниматель»)."""
+    x = re.sub(r'[«»"\'()]', ' ', str(x or '').lower().replace('ё', 'е'))
+    x = re.sub(r'(?:публичное |закрытое |открытое )?(?:акционерное общество|общество с ограниченной ответственностью)'
+               r'|индивидуальный предприниматель', ' ', x)
+    return ' '.join(re.sub(r'\b(ооо|оао|зао|пао|ао|ип|тк|гк)\b', ' ', x).split())
+
+
 def same_customer(receipt_to, name):
     """Получатель с чека похож на заказчика из календаря (по словам, с одной ошибкой распознавания)."""
-    def norm(x):  # как gs.customers.norm, без подключения к таблице
-        x = re.sub(r'[«»"\'()]', ' ', str(x or '').lower().replace('ё', 'е'))
-        return re.sub(r'\b(ооо|оао|зао|пао|ао|ип|тк|гк)\b', ' ', x)
     w1 = [w for w in norm(receipt_to).split() if len(w) >= 4]
     w2 = [w for w in norm(name).split() if len(w) >= 4]
     return any(_dist1(a, b) for a in w1 for b in w2)

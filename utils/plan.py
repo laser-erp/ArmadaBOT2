@@ -9,7 +9,8 @@ from collections import defaultdict
 
 from utils import ledger, spend_rules
 
-SKIP = (ledger.TOPUP, ledger.TRANSFER_IN, ledger.TRANSFER_SELF, ledger.RETURN, ledger.INCOME)
+SKIP = (ledger.TOPUP, ledger.TRANSFER_IN, ledger.TRANSFER_SELF, ledger.RETURN, ledger.INCOME,
+        ledger.SELF_IN, ledger.CASH_IN)  # 16.12: свои переводы/внесение наличных — не доход и не расход
 DEFAULT_TAX = 0.08   # АУСН: Точка сама кладёт 8% поступлений в фонд «Налоги»
 # 10.12: постоянные обязательства (договоры; в прошлом месяце могли не платить — в план всё равно ставим)
 FIXED = {'Аренда помещения': 16239, 'Аренда машины': 5000}

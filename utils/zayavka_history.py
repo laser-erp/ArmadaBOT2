@@ -42,8 +42,8 @@ def _name(s):
 
 def same_customer(a, b):
     ia, ib = str((a or {}).get('inn') or '').strip(), str((b or {}).get('inn') or '').strip()
-    if ia and ib and ia == ib:
-        return True
+    if ia and ib:  # 16.12 (аудит 2.15): оба ИНН есть — решает ИНН; разные ИНН при похожем названии — разные заказчики
+        return ia == ib
     na, nb = _name((a or {}).get('customer')), _name((b or {}).get('customer'))
     return bool(na and nb and (na == nb or na in nb or nb in na))
 
