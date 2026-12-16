@@ -74,12 +74,18 @@ assert any('по ЭДО' in t and '№90' in t and 'Артдекор' in t for t
 assert all(k != 'k1' for k, _ in bp.waiting()), bp.waiting()
 
 # 2) в выборе даты (bkp_k_) есть кнопка «📨 Отправил по ЭДО — сегодня»
-st = types.SimpleNamespace(d={}, get_data=lambda: {}, update_data=lambda **kw: None)
+class St:
+    def __init__(self):
+        self.d = {}
+
+    async def get_data(self):
+        return dict(self.d)
+
+    async def update_data(self, **kw):
+        self.d.update(kw)
 
 
-async def _g(): return {}
-st.get_data = _g
-st.update_data = _g
+st = St()
 MSGS.clear()
 saved = (bank_store.load('docs') or {}).get('k1', {})
 bank_store.save_doc('k1', docs_sent='', docs_got='')
@@ -91,7 +97,7 @@ bank_store.save_doc('k1', docs_sent=ISO, docs_got=ISO)
 # 3) на экране «Отправить письмом» — кнопка ЭДО и пометка, что документы уже отмечены
 bank_store.save('docs', {'k2': {'bill': 'B', 'act': 'A', 'bill_no': '91', 'name': "ООО 'Ромашка'", 'track_id': 91,
                                 'docs_sent': ISO, 'docs_got': ISO}})
-st2 = types.SimpleNamespace(d={}, get_data=_g, update_data=_g)
+st2 = St()
 MSGS.clear()
 import handlers.admin.bank_sel as bsel  # noqa: E402
 bsel.driver_files = lambda doc: []
