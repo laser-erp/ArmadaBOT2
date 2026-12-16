@@ -9,6 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils import zayavka_store as store, zayavka_history as zh  # noqa: E402
 
 store.BASE = tempfile.mkdtemp()
+for _z in ('20261214-182824-250', '20261216-122630-600'):
+    os.makedirs(store.path(_z), exist_ok=True)
 ADDR_L = 'Юнтолово, Автобусная, д 5, литера Б'
 ADDR_U = '78, посёлок Металлострой, на Металлострой, д 5, к 48, литера К'
 old = {'customer': "Общество с ограниченной ответственностью 'Артдекор'", 'inn': '7814717600',
