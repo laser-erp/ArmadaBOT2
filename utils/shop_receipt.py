@@ -26,7 +26,8 @@ def is_shop_receipt(text):
 
 
 def _num(s):
-    m = re.search(r'(\d{1,7})(?:[ .,](\d{2}))?', str(s or ''))
+    t = re.sub(r'\s+', '', str(s or '').replace(',', '.'))
+    m = re.search(r'(\d{1,7})(?:\.(\d{2}))?', t)
     if not m:
         return 0
     return int(m.group(1)) + (int(m.group(2)) / 100 if m.group(2) else 0)
@@ -35,15 +36,15 @@ def _num(s):
 def total(text):
     """Сумма по чеку: «ИТОГ =460.00», «итог _ ~=460.00», «БЕЗНАЛИЧНЫМИ =460 .00» → число (int/float) или 0."""
     t = str(text or '')
-    for p in (r'(?i)\bитог\w*[^\d\n]{0,18}(\d{1,7}(?:[ .,]\d{2})?)',
-              r'(?i)безналичн\w*[^\d\n]{0,10}(\d{1,7}(?:[ .,]\d{2})?)',
-              r'(?i)\bвсего\b[^\d\n]{0,18}(\d{1,7}(?:[ .,]\d{2})?)'):
+    for p in (r'(?i)\bитог\w*[^\d\n]{0,18}(\d[\d\s]{0,11}(?:[.,]\d{2})?)',
+              r'(?i)безналичн\w*[^\d\n]{0,10}(\d[\d\s]{0,11}(?:[.,]\d{2})?)',
+              r'(?i)\bвсего\b[^\d\n]{0,18}(\d[\d\s]{0,11}(?:[.,]\d{2})?)'):
         m = re.search(p, t)
         if m:
             v = _num(m.group(1))
             if 10 <= v <= 10_000_000:
                 return int(v) if v == int(v) else v
-    amts = [_num(x) for x in re.findall(r'=\s*(\d{1,7}[ .,]\d{2})', t)]
+    amts = [_num(x) for x in re.findall(r'=\s*(\d[\d\s]{0,11}[.,]\d{2})', t)]
     amts = [a for a in amts if a >= 10]
     if not amts:
         return 0

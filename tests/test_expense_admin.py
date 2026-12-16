@@ -37,6 +37,12 @@ class State:
     async def set_state(self, s):
         self.st = s
 
+    async def get_data(self):
+        return dict(self.d)
+
+    async def update_data(self, **kw):
+        self.d.update(kw)
+
     def proxy(self):
         st = self
         class P:
