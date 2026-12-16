@@ -64,9 +64,10 @@ assert o['etrn']['tituls']['t2'] == 'signed' and o['etrn']['tituls']['t1'] == 's
 assert o['etrn']['tituls']['t3'] == 'pending' and o['etrn']['tituls']['t4'] == 'pending'
 
 # 3) факты выгрузки: прибыл 16:10, выгружают 16:15, убыл 16:40, груз без повреждений, замечаний нет
-unload_facts.mark(27, 'arrive', driver_id=1, order_no=27, route='A → B', order_date='16.12.2026', customer='X')
-for step, d, t in (('unload_start', '2026-12-16', '16:15'), ('depart', '2026-12-16', '16:40')):
-    unload_facts.mark(27, step, driver_id=1, **{f'{step}_date': d, f'{step}_time': t})
+import datetime as _dt
+unload_facts.mark(27, 'arrive', when=_dt.datetime(2026, 12, 16, 16, 10), driver_id=1, route='A → B', order_date='16.12.2026', customer='X')
+unload_facts.set_time(27, 'unload_start', '2026-12-16', '16:15')
+unload_facts.set_time(27, 'depart', '2026-12-16', '16:40')
 unload_facts.set_condition(27, 'ok')
 unload_facts.set_remarks(27, 'Нет замечаний')
 A.push(27)
