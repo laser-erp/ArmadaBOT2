@@ -125,6 +125,8 @@ def _facts(tid, extra):
 def _apply(o, f, tid):
     """Собрать изменения для заказа АРМАДА из фактов бота (только то, что ещё не заполнено/изменилось)."""
     ch = {}
+    if o.get('closedAt') or o.get('cancelledAt'):
+        return ch  # 16.12: закрытый/отменённый заказ фактами рейса не трогаем вообще (даже одометром)
 
     def put(k, v, only_empty=False):
         if v in (None, '', 0) and not isinstance(v, bool):
@@ -160,8 +162,6 @@ def _apply(o, f, tid):
         put('unloadRemarks', f['remarks'])
     if f.get('closed_at'):
         put('closedAt', f['closed_at'], only_empty=True)
-    if o.get('closedAt') or o.get('cancelledAt'):
-        return ch  # закрытый/отменённый заказ фактами рейса не трогаем
     if f.get('closed_at') and not o.get('status') == 'closed':
         ch['status'] = 'closed'
     elif (f.get('closed_at') or o.get('closedAt')) and o.get('status') != 'closed':
