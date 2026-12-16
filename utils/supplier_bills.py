@@ -3,6 +3,7 @@
 bankCorrAccount, no, date, nds, status: open|to_sign|paid|skip, request_id, url}}. Реквизиты поставщика — из PDF
 счёта (utils/requisites) и запоминаются по адресу отправителя ('suppliers') — Билайн/РН-Карт в следующий раз сразу."""
 import datetime
+import os
 import re
 from email.utils import parseaddr
 
@@ -47,9 +48,10 @@ def _org(text):
 
 
 def _nds(text):
-    """НДС из счёта: «В том числе НДС: 1 294,30» (в бланке 1С процента нет — прежний шаблон его требовал)."""
+    """НДС из счёта: «В том числе НДС: 1 294,30», «В том числе НДС (22%): 540,98», «НДС 22%: 540,98»
+    (16.12: у ЗСД НДС 22% стоял с процентом в скобках — не находился, и бот писал «НДС не нашёл»)."""
     t = ' '.join((text or '').split())
-    m = re.search(r'(?i)в\s*том\s+числе\s+НДС\s*:?\s*([\d ]+[.,]\d{2})', t)
+    m = re.search(r'(?i)(?:в\s*том\s+числе\s+)?НДС\s*(?:\(?\s*\d{1,2}\s*%\s*\)?)?\s*:?\s*([\d ]+[.,]\d{2})', t)
     return m.group(1).strip() if m else ''
 
 
@@ -103,6 +105,35 @@ def parse(text):
     return {k: v for k, v in out.items() if v}
 
 
+BILLS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'files', 'bills')
+
+
+def save_files(bid, files):
+    """16.12 (Евгений: «где счёт прикреплённый файлом для просмотра?»): копируем вложения счёта из письма
+    в files/bills/ и пишем в запись (файл остаётся после разбора письма) — потом счёт можно открыть из
+    «Платёжки на подпись» и переслать. → [{name, path}] (не заменяет уже сохранённые, если новых нет)."""
+    out = []
+    for name, path in (files or []):
+        if not path or not os.path.exists(path):
+            continue
+        safe = re.sub(r'[^\w.\-]+', '_', str(name or 'file'))[-80:]
+        dst = os.path.join(BILLS_DIR, f'{bid}_{safe}')
+        try:
+            os.makedirs(BILLS_DIR, exist_ok=True)
+            import shutil
+            shutil.copyfile(path, dst)
+        except Exception:
+            continue
+        out.append({'name': str(name or 'счёт.pdf'), 'path': dst})
+    if out:
+        data = bank_store.load(KEY)
+        rec = data.get(str(bid)) or {}
+        rec['files'] = out
+        data[str(bid)] = rec
+        bank_store.save(KEY, data)
+    return out
+
+
 def new(letter, info, text):
     """Счёт из письма → id; реквизиты — из текста, недостающие — из запомненных по отправителю.
     11.12: повторное письмо по тому же счёту дополняет старую запись (раньше плодило пустой дубль),
@@ -120,11 +151,13 @@ def new(letter, info, text):
     if dup:  # тот же счёт уже есть — дополняем, второй не заводим
         bill_dup.merge(data[dup], rec)
         bank_store.save(KEY, data)
+        save_files(dup, letter.get('files'))
         remember(dup)
         return dup
     bid = str(max([int(k) for k in data] + [0]) + 1)
     data[bid] = rec
     bank_store.save(KEY, data)
+    save_files(bid, letter.get('files'))  # 16.12: файл счёта — в files/bills/, чтобы открыть позже
     remember(bid)
     return bid
 

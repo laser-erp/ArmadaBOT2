@@ -25,6 +25,23 @@ def markup(bid):
         _b('✅ Оплачено', f'sb_paid_{bid}'), _b('🚫 Не платить', f'sb_skip_{bid}'))
 
 
+async def send_invoice_files(message, rec, bid=''):
+    """16.12 (Евгений: «где счёт прикреплённый файлом для просмотра?»): прикрепляем сам счёт (PDF/фото)
+    к «Платёжке на подпись» — видно, за что платим (назначение, НДС, договор)."""
+    import os
+    from aiogram.types import InputFile
+    for f in (rec.get('files') or [])[:3]:
+        path = (f or {}).get('path') or ''
+        if not path or not os.path.exists(path):
+            continue
+        name = (f or {}).get('name') or 'счёт.pdf'
+        cap = (f'🧾 Счёт № {rec["no"]}' if rec.get('no') else '🧾 Счёт поставщика') + (f' — {rec["who"]}' if rec.get('who') else '')
+        try:
+            await message.answer_document(InputFile(path, filename=name), caption=cap[:200])
+        except Exception:
+            logging.exception('Счёт %s: файл счёта в чат', bid)
+
+
 async def pp(query: CallbackQuery, state: FSMContext):
     bid = query.data.split('_')[-1]
     rec = sb.get(bid)
@@ -32,6 +49,7 @@ async def pp(query: CallbackQuery, state: FSMContext):
     if not rec:
         await query.message.answer('Счёт не нашёл.')
         return
+    await send_invoice_files(query.message, rec, bid)  # 16.12: сначала сам счёт файлом — для просмотра
     lack = sb.missing(rec)
     if lack:
         await state.update_data(sb=bid)
