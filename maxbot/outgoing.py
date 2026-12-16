@@ -25,14 +25,19 @@ def _mid(resp):
 
 
 MENU_ROW = [{'type': 'callback', 'text': '☰ Меню', 'payload': 'max_menu'}]
-MENU = {'type': 'inline_keyboard', 'payload': {'buttons': [MENU_ROW]}}
+DEL_ROW = [{'type': 'callback', 'text': '🗑 Убрать', 'payload': 'delmsg'}]  # 16.12: убрать сообщение бота
+MENU = {'type': 'inline_keyboard', 'payload': {'buttons': [DEL_ROW, MENU_ROW]}}
 
 
 def with_menu(kb):
-    """Кнопки сообщения + ряд «☰ Меню» внизу (Евгений 1.12: на iPhone старый MAX не показывает команды по «/»)."""
+    """Кнопки сообщения + ряд «🗑 Убрать» и «☰ Меню» внизу (Евгений 1.12: на iPhone старый MAX не показывает
+    команды по «/»; 16.12: «к каждому сообщению кнопку чтобы оно исчезало»)."""
     if not kb:
         return MENU
     rows = kb['payload']['buttons']
+    has_del = any(str(b.get('payload', '')) == 'delmsg' for r in rows for b in r)
+    if not has_del and len(rows) < 30:
+        rows.append(DEL_ROW)
     # 3.12 (Евгений: «зачем снова меню, если в него можно вернуться»): есть «Назад» — «☰ Меню» не добавляем
     back = any('Назад' in str(b.get('text', '')) or b.get('payload') == 'menu_close' for r in rows for b in r)
     if len(rows) < 30 and not back and not any(str(b.get('payload', '')).startswith(('max_menu', 'maxcmd_'))

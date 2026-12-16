@@ -28,6 +28,8 @@ class RoutingBot(Bot):
         if 'reply_markup' in data:  # 8.12: цвет кнопок (проба) — style для Telegram, intent для MAX (maxbot/keyboards)
             from utils import btn_style
             data['reply_markup'] = btn_style.apply(data['reply_markup'])
+        from utils import msg_delete  # 16.12: «🗑 Убрать» у каждого сообщения — и в Telegram, и в MAX
+        data = msg_delete.add(m, data)
         t = store.target(data.get('chat_id')) if 'chat_id' in data else None
         from maxbot.both import mirror  # 7.12 (Евгений: «всё во всех мессенджерах должно быть одинаково»)
         files = await mirror(self, super().request, method, data, files, t, kwargs)
@@ -87,7 +89,7 @@ async def _linked(max_user, chat_id, text):
            else 'Код не подошёл или устарел — наберите /max в Telegram ещё раз.')
     if tg:
         store.seen(max_user, chat_id)
-    await api.send(max_user, None, msg)
+    await api.send(max_user, None, msg, [outgoing.MENU])  # 16.12: с «🗑 Убрать» и «☰ Меню»
     return True
 
 
@@ -120,7 +122,8 @@ async def _menu(upd):
             rows.insert(0, [{'type': 'callback', 'text': '🔄 Обновить бота (есть новое)', 'payload': 'upd_go'}])
     except Exception:
         pass
-    rows.append([{'type': 'callback', 'text': '🔙 Назад', 'payload': 'menu_close'}])  # 3.12: закрыть меню
+    rows.append([{'type': 'callback', 'text': '🗑 Убрать', 'payload': 'delmsg'},  # 16.12: убрать меню
+                 {'type': 'callback', 'text': '🔙 Назад', 'payload': 'menu_close'}])  # 3.12: закрыть меню
     await api.send(u.get('user_id'), None, 'Меню:', [{'type': 'inline_keyboard', 'payload': {'buttons': rows}}])
 
 
@@ -144,7 +147,7 @@ async def one(dp, upd):
     if kind == 'bot_started':
         u = (upd.get('user') or {}).get('user_id')
         if str(u) not in store._db()['links'] and not str(upd.get('payload') or '').startswith('c_'):  # 7.12: заказчик
-            await api.send(u, None, LINK_HINT)
+            await api.send(u, None, LINK_HINT, [outgoing.MENU])
     tg, vid, _ = incoming.convert(upd)
     if tg:
         Bot.set_current(dp.bot)
