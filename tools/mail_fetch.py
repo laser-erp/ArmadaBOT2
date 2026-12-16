@@ -26,7 +26,7 @@ def main():
         print(f'UID {uid}', file=sys.stderr, flush=True)
 
     last, letters = mailbox.fetch_new(last_uid, folder, boxes[0], on_uid=on_uid)
-    print(json.dumps({'last': last, 'letters': letters}, ensure_ascii=False))
+    print(json.dumps({'last': last, 'letters': letters}, ensure_ascii=False, default=str))  # 16.12: заголовок-Header не роняет чтение почты
 
 
 if __name__ == '__main__':

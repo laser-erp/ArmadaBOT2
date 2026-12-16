@@ -43,10 +43,19 @@ def enabled():
 
 
 def _text(value):
+    """Заголовок письма → строка. 16.12: при сыром не-ASCII заголовке email отдаёт email.header.Header —
+    его нельзя сериализовать в JSON (падало чтение почты: «пустой ответ процесса чтения почты»)."""
+    if value is None:
+        return ''
+    if not isinstance(value, (str, bytes)):
+        try:
+            value = str(value)
+        except Exception:
+            return ''
     try:
-        return str(make_header(decode_header(value or '')))
+        return str(make_header(decode_header(value)))
     except Exception:
-        return value or ''
+        return str(value or '')
 
 
 def _connect(box_settings=None):
@@ -158,8 +167,8 @@ def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
                     f.write(part.get_payload(decode=True) or b'')
                 files.append((name, path))
             out.append({'uid': uid, 'from': _text(m.get('From')), 'subject': _text(m.get('Subject')), 'files': files,
-                        'message_id': m.get('Message-ID', ''), 'reply_to': m.get('Reply-To') or m.get('From', ''),
-                        'in_reply_to': ' '.join(x for x in (m.get('In-Reply-To'), m.get('References')) if x),
+                        'message_id': _text(m.get('Message-ID')), 'reply_to': _text(m.get('Reply-To') or m.get('From')),
+                        'in_reply_to': _text(' '.join(x for x in (m.get('In-Reply-To'), m.get('References')) if x)),
                         'body': body_text(m),
                         **({'full': _full_text(m)} if b'pochta.ru' in msg[0][1] else {})})  # 1.12: настройки API Почты
         return new[-1], out
