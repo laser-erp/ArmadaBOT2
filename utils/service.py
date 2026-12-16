@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import requests
 import config
 from aiogram.types import *
@@ -36,6 +37,36 @@ def send_message(user_id, text, keyboard=None):
     print(response)
 
 
+def _ids(users):
+    """Список получателей: admins/employees бывают списком или одним id."""
+    if users is None:
+        return []
+    if isinstance(users, (list, tuple, set)):
+        return [u for u in users if u]
+    return [users]
+
+
+def notify(users, text, keyboard=None, skip=()):
+    """Уведомление админам/сотрудникам через send_message (16.12): ошибка одному не рвёт шаг и не мешает остальным."""
+    for user_id in _ids(users):
+        if user_id in skip:
+            continue
+        try:
+            send_message(user_id, text, keyboard)
+        except Exception:
+            logging.exception('Не отправили уведомление %s', user_id)
+
+
+async def notify_async(bot, users, text, skip=()):
+    """То же, но через aiogram-бота: await bot.send_message по одному, без падения на недоступном админе."""
+    for user_id in _ids(users):
+        if user_id in skip:
+            continue
+        try:
+            await bot.send_message(user_id, text)
+        except Exception:
+            logging.exception('Не отправили уведомление %s', user_id)
+
 
 async def choose_menu(user_id, session: AsyncSession):
     """Выбор меню — всегда полное меню. Блокировка в обработчиках."""
@@ -55,7 +86,10 @@ async def choose_menu(user_id, session: AsyncSession):
                 break
         else:
             from utils import trip_status
-            eto_done = any(c.eto for c in await get_all_car(session))
+            from utils import eto_today  # 16.12 (аудит): «ЕТО пройдено» — по водителю, а не по любой машине парка
+            eto_done = eto_today.driver(user_id)
+            if eto_done is None:  # записей eto_today ещё нет (миграция) — по отметке машин, она обнуляется ночью
+                eto_done = any(c.eto for c in await get_all_car(session))
             menu = main_menu_yes_shift(status=trip_status.get(user_id), eto_done=eto_done)
     else:
         # Смена закрыта — показываем полное меню (с кнопкой открыть смену)

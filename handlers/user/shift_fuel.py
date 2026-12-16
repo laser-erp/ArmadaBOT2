@@ -6,6 +6,8 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from utils.db_query import get_all_tracks_by_user_id
+from utils.service import choose_menu
+from utils import trip_status
 from gs.eto_fuel import add_refuel_liters
 
 
@@ -16,24 +18,43 @@ def _fuel_menu():
     return markup
 
 
+async def _guard(obj, db):
+    """16.12 (аудит): идёт заказ (trip_status или активный заказ в БД) — смену не закрываем; → True — уже подсказали."""
+    uid = obj.from_user.id
+    if not await trip_status.busy(db, uid):
+        return False
+    msg = getattr(obj, 'message', None) or obj
+    await msg.answer('Идёт заказ — сначала закройте его, потом смену.', reply_markup=await choose_menu(uid, db))
+    return True
+
+
 async def close_shift(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     """«Да, закрыть смену» → сначала про заправку."""
+    if await _guard(query, db):  # 16.12: старая кнопка «Да» при активном заказе
+        return
     await query.message.answer('Заправляли машину после последнего заказа?', reply_markup=_fuel_menu())
 
 
-async def shift_fuel_no(query: CallbackQuery, state: FSMContext):
+async def shift_fuel_no(query: CallbackQuery, state: FSMContext, db: AsyncSession):
+    if await _guard(query, db):
+        return
     await query.message.answer('Введите конечный пробег')
     await state.set_state('wait_close_shift')
 
 
-async def shift_fuel_yes(query: CallbackQuery, state: FSMContext):
+async def shift_fuel_yes(query: CallbackQuery, state: FSMContext, db: AsyncSession):
+    if await _guard(query, db):
+        return
     # 24.11 (Евгений): «при закрытии смены не спросил стоимость литра» — как при закрытии заказа: цена, потом литры
     await query.message.answer('Напишите стоимость литра топлива')
     await state.set_state('wait_shift_price')
 
 
-async def shift_price(message: Message, state: FSMContext):
+async def shift_price(message: Message, state: FSMContext, db: AsyncSession):
     """Цена литра → в «Заправки» вместе с литрами (refuel_full.save_refuel берёт data['fuel_price'])."""
+    if await _guard(message, db):
+        await state.finish()
+        return
     text = (message.text or '').replace(',', '.').replace('₽', '').replace('руб', '').strip()
     try:
         price = float(text)
@@ -49,6 +70,9 @@ async def shift_price(message: Message, state: FSMContext):
 
 
 async def shift_liters(message: Message, state: FSMContext, db: AsyncSession):
+    if await _guard(message, db):
+        await state.finish()
+        return
     try:
         liters = float(message.text.replace(',', '.').strip())
         if liters <= 0 or liters > 500:

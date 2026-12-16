@@ -84,12 +84,29 @@ def make(car, driver, odometer='', fuel='', when=None, uid=None):
     return no, render(html(no, when, car, driver, odometer, fuel))
 
 
-def note(uid, **facts):
-    """Факты смены в открытый лист: out_odo (ЕТО), fuel, out_time («Выехал»)."""
+def note(uid, replace=False, **facts):
+    """Факты смены в открытый лист: out_odo (ЕТО), fuel, out_time («Выехал»), control, car.
+    По умолчанию пустое поле не перезаписывается (второй «Выехал» время выпуска не меняет); replace=True —
+    перезаписать (16.12: повторное ЕТО на другой машине / после провала — control, out_odo, fuel, car)."""
     day = bank_store.load('waybill_day') or {}
     if str(uid) in day:
-        day[str(uid)].update({k: v for k, v in facts.items() if v not in (None, '') and not day[str(uid)].get(k)})
+        day[str(uid)].update({k: v for k, v in facts.items()
+                              if v not in (None, '') and (replace or not day[str(uid)].get(k))})
         bank_store.save('waybill_day', day)
+
+
+def day(uid):
+    """Открытый лист смены без выписки нового номера (старая кнопка «Открыть смену»): → (номер, PDF) или None."""
+    w = (bank_store.load('waybill_day') or {}).get(str(uid))
+    if not w:
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(w.get('issued') or '')
+    except ValueError:
+        when = datetime.datetime.now()
+    facts = {k: w.get(k, '') for k in ('control', 'out_time', 'in_time', 'in_odo')}
+    return w['no'], render(html(w['no'], when, w.get('car', ''), w.get('driver', ''),
+                               w.get('out_odo', ''), w.get('fuel', ''), facts))
 
 
 def close(uid, in_odo, when=None):

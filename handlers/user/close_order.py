@@ -29,22 +29,45 @@ async def answer_track(query: CallbackQuery, state: FSMContext, db: AsyncSession
     await query.message.answer('Продолжаете рейс или заканчиваете заказ?', reply_markup=continue_or_close(track_id))
 
 
-async def update_track(query: CallbackQuery, state: FSMContext):
-    track_id = query.data.split("_")[2]
+async def _own_active_track(db, uid, track_id):
+    """Заказ водителя и ещё активен; иначе None (16.12: старые кнопки не меняют закрытый/чужой заказ)."""
+    try:
+        track = await get_all_tracks_by_id(db, int(track_id))
+    except Exception:
+        return None
+    return track if track and track.user_id == uid and track.status == 'active' else None
+
+
+async def update_track(query: CallbackQuery, state: FSMContext, db: AsyncSession):
+    uid = query.from_user.id
+    try:
+        track_id = int(query.data.split("_")[2])
+    except (ValueError, IndexError):
+        return
+    if await _own_active_track(db, uid, track_id) is None:
+        await query.message.answer('Этот заказ уже закрыт или недоступен — маршрут не меняю.',
+                                   reply_markup=await choose_menu(uid, db))
+        return
     async with state.proxy() as data:
-        data['id'] = track_id
+        data['id'] = str(track_id)
     await query.message.answer('Допишите маршрут (куда едете дальше)')
     await state.set_state('edit_track')
 
 
 async def edit_track(message: Message, state: FSMContext, db: AsyncSession):
     text = message.text
+    uid = message.from_user.id
     async with state.proxy() as data:
-        track_id = data['id']
+        track_id = data.get('id')
+    if not track_id or await _own_active_track(db, uid, track_id) is None:
+        await state.finish()
+        await message.answer('Заказ уже закрыт или недоступен — маршрут не меняю.',
+                             reply_markup=await choose_menu(uid, db))
+        return
     track_edit(track_id, text)
     await update_track_by_marshrut(db, int(track_id), text)
     await state.finish()
-    markup = await choose_menu(message.from_user.id, db)
+    markup = await choose_menu(uid, db)
     await message.answer('Маршрут дописан, заказ продолжается. Когда закончите — «Закрыть заказ».', reply_markup=markup)
 
 
@@ -138,5 +161,6 @@ async def wait_odometr(message: Message, state: FSMContext, db: AsyncSession):
     await run(safe, write_order_cells, track_id, {'AD': end, 'AG': datetime.datetime.now().strftime('%d.%m.%Y')})
     from handlers.user.refuel_full import save_refuel
     await save_refuel(message, state, db, track_id, end)
-    await message.answer('Есть фото документов (ТН/ТТН)? Можно сразу прислать фото сюда.', reply_markup=ask_document())
+    await message.answer('Есть фото документов (ТН/ТТН)? Можно сразу прислать фото сюда.',
+                         reply_markup=ask_document(track_id))  # 16.12: кнопки привязаны к заказу
     await state.set_state('ask_document')  # 30.11: фото сразу, без «Да», принимает order_files.early_file

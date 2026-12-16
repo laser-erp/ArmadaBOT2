@@ -79,9 +79,24 @@ def in_unload(user_id):
     return get(user_id) in UNLOAD
 
 
-def busy(user_id):
-    """Идёт заказ: «На загрузке», «Загрузился» или шаги выгрузки — смену закрывать рано."""
-    return get(user_id) in ('loading', 'loaded') + UNLOAD
+async def active_orders(db, user_id):
+    """Активные заказы водителя в БД (status == 'active') — 16.12: trip_status сбрасывается сразу после создания."""
+    from utils.db_query import get_all_tracks_by_user_id
+    try:
+        tracks = await get_all_tracks_by_user_id(db, user_id)
+    except Exception:  # база недоступна — шаг не роняем, остаётся проверка по trip_status
+        import logging
+        logging.exception('Не проверили активные заказы водителя %s', user_id)
+        return []
+    return [t for t in tracks if t.status == 'active']
+
+
+async def busy(db, user_id):
+    """Идёт заказ: шаг в trip_status («На загрузке», «Загрузился», выгрузка) ИЛИ активный заказ в БД.
+    Смену закрывать/аннулировать рано, пока заказ не закрыт."""
+    if get(user_id) in ('loading', 'loaded') + UNLOAD:
+        return True
+    return bool(await active_orders(db, user_id))
 
 
 def reset(user_id):

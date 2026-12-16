@@ -69,24 +69,55 @@ async def cancel_order(query: CallbackQuery, db: AsyncSession):
 
 
 
+def _has_files(track_id):
+    """Есть ли уже приложенные фото/файлы заказа (files/<id>/…)."""
+    folder = f'files/{track_id}'
+    try:
+        return bool(os.listdir(folder))
+    except OSError:
+        return False
+
+
 async def document(query: CallbackQuery, state: FSMContext, db: AsyncSession):
-    choose = query.data.split("_")[1]
-    async with state.proxy() as data:
-        track_id = data['track_id']
-    track = await get_all_tracks_by_id(db, int(track_id))
+    """«Прикрепить фото» / «Без фото»: 16.12 (аудит) — заказ из callback (или из состояния шага), только свой и
+    активный; если фото уже приложены — считаем документы приложенными (закрываем как с документами)."""
+    uid = query.from_user.id
+    parts = (query.data or '').split('_')
+    choose = parts[1] if len(parts) > 1 else ''
+    track_id = parts[2] if len(parts) > 2 and parts[2].isdigit() else None
+    legacy = track_id is None
+    if legacy:  # старая кнопка без номера заказа: только из состояния шага документов (одометр уже введён)
+        st_name = await state.get_state()
+        data = await state.get_data()
+        track_id = data.get('track_id') if st_name in ('ask_document', 'wait_document') else None
+        if not track_id:
+            await query.message.answer('Кнопка устарела. Чтобы закрыть заказ, нажмите «❌ Закрыть заказ» в меню.',
+                                       reply_markup=await choose_menu(uid, db))
+            return
+    try:
+        track = await get_all_tracks_by_id(db, int(track_id))
+    except Exception:
+        track = None
+    if not track or track.user_id != uid or track.status != 'active':
+        await query.message.answer('Этот заказ уже закрыт или недоступен. Открытые заказы — в меню «Закрыть заказ».',
+                                   reply_markup=await choose_menu(uid, db))
+        return
     if choose == 'yes':
         await query.message.answer('\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043f\u0440\u0438\u043a\u0440\u0435\u043f\u043b\u0435\u043d\u0438\u0435')
         await state.set_state('wait_document')
         async with state.proxy() as data:
-            data['track_id'] = track_id
-    else:
+            data['track_id'] = str(track.id)
+    elif choose == 'no':
         from handlers.user import unload_guard as unload  # 15.12: «Без фото» — тоже закрытие, а шаги выгрузки могли не пройти
-        if await unload.block_close(query, db, state, track_id=str(track_id)):
+        if await unload.block_close(query, db, state, track_id=str(track.id)):
             return
-        await update_tracking_status(db, int(track_id), 'unpay')
+        if _has_files(track.id):  # фото уже есть — не пишем «Нет»: закрываем как с приложенными документами
+            await order_end(query, state, db, query.bot, track_id=str(track.id))
+            return
+        await update_tracking_status(db, int(track.id), 'unpay')
         rider = await get_rider_by_user_id(db, track.user_id)
-        markup = await choose_menu(query.from_user.id, db)
-        write_document(str(track_id), "\u041d\u0435\u0442")
+        markup = await choose_menu(uid, db)
+        write_document(str(track.id), "\u041d\u0435\u0442")
         await query.message.answer('\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e! \u041d\u0430 \u0437\u0430\u043a\u0430\u0437\u0435 \u043c\u044b \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b\u0438', reply_markup=markup)
 
         markup_inline = InlineKeyboardMarkup(resize_keyboard=True, row_width=2)
@@ -94,48 +125,97 @@ async def document(query: CallbackQuery, state: FSMContext, db: AsyncSession):
             InlineKeyboardButton(text=f'💰 Рассчитать заказ №{track.id}',
                                  callback_data=f"conorder_{track.id}"))
         keyboard = json.dumps({'inline_keyboard': [[{"text": f"💰 Рассчитать заказ №{track.id}", "callback_data": f"conorder_{track.id}"}]]})
-        for admin in config.admin:
-            send_message(admin,
-                         f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u043d\u0430 \u043f\u0435\u0440\u0435\u0432\u043e\u0437\u043a\u0443 {track.track} \u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c {rider.username} \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b. \u041f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u0437\u0430\u043a\u0430\u0437 \u0438 \u043f\u0440\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0446\u0435\u043d\u044b',
-                         keyboard)
-        send_message(config.employees, f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d, \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u043a \u043e\u043f\u043b\u0430\u0442\u0435')
+        from utils.service import notify
+        notify(config.admin,
+               f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u043d\u0430 \u043f\u0435\u0440\u0435\u0432\u043e\u0437\u043a\u0443 {track.track} \u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c {rider.username} \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b. \u041f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u0437\u0430\u043a\u0430\u0437 \u0438 \u043f\u0440\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0446\u0435\u043d\u044b',
+               keyboard)
+        notify(config.employees, f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d, \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u043a \u043e\u043f\u043b\u0430\u0442\u0435')
         await state.finish()
         from handlers.user.zayavka_next import order_closed  # 24.11: заявка выполнена → следующая из очереди
         await order_closed(query.bot, track.user_id, track.id)
 
 
 async def download(query: CallbackQuery, state: FSMContext, db: AsyncSession, bot: Bot):
+    uid = query.from_user.id
+    raw = query.data or ''
+    track_id = raw.split('_', 1)[1] if raw.startswith('download_') else None
+    if not track_id:
+        data = await state.get_data()
+        track_id = data.get('track_id')
+    if not track_id:
+        await query.message.answer('Заказ не найден — откройте «Закрыть заказ» в меню.',
+                                   reply_markup=await choose_menu(uid, db))
+        return
+    try:
+        track = await get_all_tracks_by_id(db, int(track_id))
+    except Exception:
+        track = None
+    if not track or track.user_id != uid or track.status != 'active':
+        await query.message.answer('Этот заказ уже закрыт или недоступен. Открытые заказы — в меню «Закрыть заказ».',
+                                   reply_markup=await choose_menu(uid, db))
+        return
+    async with state.proxy() as data:
+        data['track_id'] = str(track.id)
     await query.message.answer('\u041f\u0440\u0438\u043a\u0440\u0435\u043f\u043b\u044f\u0439\u0442\u0435 \u0444\u0430\u0439\u043b')
     await state.set_state('wait_document')
 
 
 async def wait_document(message: Message, state: FSMContext, db: AsyncSession, bot: Bot):
-    async with state.proxy() as data:
-        track_id = data['track_id']
-        data['track_id'] = track_id
-    from handlers.user.order_files import save_attachment
-    await save_attachment(message, track_id)
-    await message.answer('\u0424\u0430\u0439\u043b \u043f\u0440\u0438\u043a\u0440\u0435\u043f\u043b\u0451\u043d. \u041c\u043e\u0436\u0435\u0442\u0435 \u043f\u0440\u0438\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u0435\u0449\u0451 \u0438\u043b\u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 \"\u0417\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044c \u0437\u0430\u043a\u0430\u0437\"', reply_markup=close_order())
-
-
-async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, bot: Bot):
-    # 18.11: заказ закрывается всегда, даже если Диск не работает (раньше зависал — ошибки №3, №14)
+    uid = message.from_user.id
     async with state.proxy() as data:
         track_id = data.get('track_id')
-    if track_id is None:
-        active = [t for t in await get_all_tracks_by_user_id(db, query.from_user.id) if t.status == 'active']
-        if not active:
-            await state.finish()
-            await query.message.answer('Нет открытого заказа.', reply_markup=await choose_menu(query.from_user.id, db))
+    if not track_id:
+        await state.finish()
+        await message.answer('Заказ не найден — откройте «Закрыть заказ» в меню.',
+                             reply_markup=await choose_menu(uid, db))
+        return
+    try:
+        track = await get_all_tracks_by_id(db, int(track_id))
+    except Exception:
+        track = None
+    if not track or track.user_id != uid or track.status != 'active':
+        await state.finish()
+        await message.answer('Этот заказ уже закрыт — файл не сохранён.',
+                             reply_markup=await choose_menu(uid, db))
+        return
+    from handlers.user.order_files import save_attachment
+    await save_attachment(message, track_id)
+    await message.answer('\u0424\u0430\u0439\u043b \u043f\u0440\u0438\u043a\u0440\u0435\u043f\u043b\u0451\u043d. \u041c\u043e\u0436\u0435\u0442\u0435 \u043f\u0440\u0438\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u0435\u0449\u0451 \u0438\u043b\u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 \"\u0417\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044c \u0437\u0430\u043a\u0430\u0437\"',
+                         reply_markup=close_order(track.id))
+
+
+async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, bot: Bot, track_id=None):
+    """Финальное «Завершить заказ» (18.11: заказ закрывается всегда, даже если Диск не работает).
+    16.12 (аудит): заказ — из кнопки end_order_<id> или (старая кнопка без номера) из шага «ждём документы»;
+    максимальный активный заказ не угадываем, чужой/закрытый не закрываем."""
+    uid = query.from_user.id
+    raw = query.data or ''
+    if track_id is None and raw.startswith('end_order_'):
+        track_id = raw.split('_', 2)[2] or None
+    if track_id is None:  # старая кнопка «Завершить заказ» без номера заказа
+        data = await state.get_data() if state is not None else {}
+        st_name = await state.get_state() if state is not None else None
+        if st_name == 'wait_document' and data.get('track_id'):
+            track_id = data['track_id']
+        else:
+            await query.message.answer('Кнопка устарела. Чтобы закрыть заказ, нажмите «❌ Закрыть заказ» в меню.',
+                                       reply_markup=await choose_menu(uid, db))
             return
-        track_id = max(active, key=lambda t: t.id).id
+    try:
+        track = await get_all_tracks_by_id(db, int(track_id))
+    except Exception:
+        track = None
+    if not track or track.user_id != uid or track.status != 'active':
+        await query.message.answer('Этот заказ уже закрыт или недоступен. Открытые заказы — в меню «Закрыть заказ».',
+                                   reply_markup=await choose_menu(uid, db))
+        return
+    track_id = track.id
     from handlers.user import unload_guard as unload  # 15.12: финальное закрытие — только после шагов выгрузки
     if await unload.block_close(query, db, state, track_id=str(track_id)):
         return
     await state.finish()
     folder = f'files/{track_id}'
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-    track = await get_all_tracks_by_id(db, int(track_id))
     try:  # 11.12: заказ закрыт — ЭТрН оформляет грузоотправитель, нам остаётся дождаться подписи (напоминание через 2 дня)
         from utils import order_marks
         if not order_marks.get(track_id, 'etrn'):
@@ -144,7 +224,7 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
         logging.exception('ЭТрН: отметка ожидания подписи по заказу %s', track_id)
     await update_tracking_status(db, int(track_id), 'unpay')
     rider = await get_rider_by_user_id(db, track.user_id)
-    markup = await choose_menu(query.from_user.id, db)
+    markup = await choose_menu(uid, db)
     link = None
     try:
         from utils.busy import run
@@ -154,12 +234,11 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
         link = f'https://drive.google.com/drive/u/0/folders/{folder_id}'
     except Exception as e:
         logging.exception('Диск: не загрузили документы заказа %s', track_id)
-        try:  # 8.12 (Евгений: «не могу посмотреть документы водителя»): молча писали «Нет» — теперь админам скажем причину
-            for admin in config.admin:
-                await bot.send_message(admin, f'⚠️ Заказ №{track_id}: документы водителя не попали на Диск ({str(e)[:120]}). '
-                                              'Файлы пришлю ниже; после исправления доступа к папке — команда /drive.')
-        except Exception:
-            pass
+        # 8.12 (Евгений: «не могу посмотреть документы водителя»): молча писали «Нет» — теперь админам скажем причину
+        from utils.service import notify_async
+        await notify_async(bot, config.admin,
+                           f'⚠️ Заказ №{track_id}: документы водителя не попали на Диск ({str(e)[:120]}). '
+                           'Файлы пришлю ниже; после исправления доступа к папке — команда /drive.')
     try:
         write_document(str(track_id), link or 'Нет')
     except Exception:
@@ -182,13 +261,12 @@ async def order_end(query: CallbackQuery, state: FSMContext, db: AsyncSession, b
     # 11.12: одна кнопка — карточка заказа со всеми шагами (расчёт, счёт/акт, отправка, печать, заявка)
     keyboard = json.dumps({'inline_keyboard': [[{'text': f'📦 Заказ №{track.id} — все действия',
                                                  'callback_data': f'oc_{track.id}'}]]})
-    for admin in config.admin:
-        send_message(admin,
-                     f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u043d\u0430 \u043f\u0435\u0440\u0435\u0432\u043e\u0437\u043a\u0443 {track.track} \u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c {rider.username} \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b. \u041f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u0437\u0430\u043a\u0430\u0437 \u0438 \u043f\u0440\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0446\u0435\u043d\u044b',
-                     keyboard)
-    send_message(config.employees, f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d, \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u043a \u043e\u043f\u043b\u0430\u0442\u0435')
+    from utils.service import notify
+    notify(config.admin,
+           f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u043d\u0430 \u043f\u0435\u0440\u0435\u0432\u043e\u0437\u043a\u0443 {track.track} \u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c {rider.username} \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u043b. \u041f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u0437\u0430\u043a\u0430\u0437 \u0438 \u043f\u0440\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u0446\u0435\u043d\u044b',
+           keyboard)
+    notify(config.employees, f'\u0417\u0430\u043a\u0430\u0437 \u2116{track.id} \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d, \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0439\u0442\u0435 \u043a \u043e\u043f\u043b\u0430\u0442\u0435')
 
-    await state.finish()
     from handlers.user.zayavka_next import order_closed  # 24.11: заявка выполнена → следующая из очереди
     await order_closed(query.bot, track.user_id, track.id)
 
@@ -215,5 +293,7 @@ def register_user_tracking(dp: Dispatcher):
     dp.register_message_handler(wait_document, state="wait_document", content_types=['document', 'photo'])
     from handlers.user.order_files import register_order_files
     register_order_files(dp)
-    dp.register_callback_query_handler(order_end, lambda call: call.data == "end_order", state='*')
-    dp.register_callback_query_handler(download, lambda call: call.data == "download", state='*')
+    dp.register_callback_query_handler(order_end, lambda call: call.data == "end_order" or call.data.startswith("end_order_"),
+                                       state='*')
+    dp.register_callback_query_handler(download, lambda call: call.data == "download" or call.data.startswith("download_"),
+                                       state='*')

@@ -85,13 +85,17 @@ async def _guard(query, db, want):
 
 
 async def _begin(query, db, state, want):
-    """Старый шаг закрытия/ввода сбрасываем; шаг проверяем по порядку."""
+    """Шаг проверяем по порядку; состояние сбрасываем только после успешной проверки (16.12: старая кнопка
+    не должна стирать вводимые замечания/одометр, если шаг не тот)."""
+    track = await _guard(query, db, want)
+    if not track:
+        return None
     if state is not None:
         try:
             await state.finish()
         except Exception:
             pass
-    return await _guard(query, db, want)
+    return track
 
 
 async def _time_step(query, db, state, want):

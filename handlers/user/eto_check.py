@@ -63,7 +63,7 @@ async def finish(message, uid, state, passed, bot, remark=''):
     from gs.gs import write_eto
     from utils.busy import busy, run
     from utils.db_query import get_rider_by_user_id, update_cars_status
-    from utils.service import choose_menu, send_message
+    from utils.service import choose_menu, notify
     from handlers.user.eto import _where_to
     args = (await state.get_data()).get('eto_args')
     if not args:
@@ -74,32 +74,38 @@ async def finish(message, uid, state, passed, bot, remark=''):
         args['rider'] = rider.username
         async with busy(message, 'Записываю ЕТО в таблицу…'):
             await run(write_eto, args)
-        await update_cars_status(db, args['car_id'], True)
+        # 16.12 (аудит): ставим фактический результат, а не True: после «есть неисправность» машина не
+        # «ЕТО пройдено» — можно пройти заново, «Выехал» не пускает до успешного контроля
+        await update_cars_status(db, args['car_id'], passed)
+        when = datetime.datetime.now()
+        from utils.eto_today import mark  # 3.12: без ЕТО сегодня «Выехал» не пускает
+        mark(uid, passed)  # 16.12: до choose_menu — меню/кнопки сразу с новым результатом ЕТО
         markup = await choose_menu(uid, db)
-    from utils import bank_store  # машина последнего ЕТО — для путевого листа при открытии смены
-    last = bank_store.load('last_car') or {}
-    last[str(uid)] = args['car_number']
-    bank_store.save('last_car', last)
-    when = datetime.datetime.now()
-    from utils.eto_today import mark  # 3.12: без ЕТО сегодня «Выехал» не пускает
-    mark(uid, passed)
-    from utils.waybill import note  # одометр выпуска, топливо, результат контроля — в путевой лист смены
-    note(uid, out_odo=str(args['mileage']), fuel=str(args['gas']),
-         control=f'{when:%d.%m.%Y %H:%M}, ' + ('выпуск на линию разрешён' if passed else 'выпуск на линию не разрешён'))
+    if passed:
+        from utils import bank_store  # машина последнего ЕТО — для путевого листа при открытии смены
+        last = bank_store.load('last_car') or {}
+        last[str(uid)] = args['car_number']
+        bank_store.save('last_car', last)
+        # одометр выпуска, топливо, результат контроля — в путевой лист смены; 16.12: с перезаписью —
+        # водитель мог пройти ЕТО на другой машине или после провала (раньше note писал только пустое)
+        from utils.waybill import note
+        note(uid, car=args['car_number'], out_odo=str(args['mileage']), fuel=str(args['gas']),
+             control=f'{when:%d.%m.%Y %H:%M}, выпуск на линию разрешён', replace=True)
+    else:  # провал: в листе — «выпуск не разрешён» (не как успешный); успешное перепрохождение перезапишет
+        from utils.waybill import note
+        note(uid, control=f'{when:%d.%m.%Y %H:%M}, выпуск на линию не разрешён', replace=True)
     line = journal_line(args, when, passed, remark)
     await message.answer(f'📓 Запишите в журнал контроля и распишитесь:\n{line}')
     if not passed:
         await message.answer('⛔ Выпуск на линию не разрешён — сначала устраните неисправность.', reply_markup=markup)
-        for admin in config.admin:
-            send_message(admin, f'⛔ {args["rider"]}, {args["car_number"]}: контроль не пройден — {remark}')
+        notify(config.admin, f'⛔ {args["rider"]}, {args["car_number"]}: контроль не пройден — {remark}')
         await state.finish()
         return
     if not await _where_to(message, uid, markup):
         await message.answer('Спасибо за прохождение ЕТО! Когда выезжаете на погрузку — нажмите «Выехал».',
                              reply_markup=markup)
         await message.answer('📋 Заявки на сегодня пока нет. Как только диспетчер её отправит — она придёт сюда.')
-    for admin in config.admin:
-        send_message(admin, f'Пройдено ЕТО водителем {args["rider"]} на автомобиле {args["car_number"]}')
+    notify(config.admin, f'Пройдено ЕТО водителем {args["rider"]} на автомобиле {args["car_number"]}')
     await state.finish()
 
 

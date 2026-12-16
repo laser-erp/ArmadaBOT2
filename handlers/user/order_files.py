@@ -42,7 +42,7 @@ async def early_file(message: Message, state: FSMContext):
         track_id = data['track_id']
     await state.set_state('wait_document')
     await save_attachment(message, track_id)
-    await message.answer(ANSWER, reply_markup=close_order())
+    await message.answer(ANSWER, reply_markup=close_order(track_id))  # 16.12: кнопки привязаны к заказу
 
 
 async def hint(message: Message, state: FSMContext):
