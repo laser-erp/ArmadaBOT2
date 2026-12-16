@@ -201,7 +201,7 @@ async def payments(query: CallbackQuery):
         text = '💳 Ждём оплату:\n' + '\n'.join(rows) if rows else '💳 Все выставленные счета оплачены.'
     m = InlineKeyboardMarkup(row_width=1)
     for due, k, d in unpaid()[:8]:  # 25.11: отправить документы ещё раз / себе на проверку — без новой заявки
-        m.add(InlineKeyboardButton(text=f'📧 №{d.get("bill_no", "")} · {(d.get("name") or "")[:22]}', callback_data=f'bkm_{k}'))
+        m.add(InlineKeyboardButton(text=f'📤 Отправить письмо: №{d.get("bill_no", "")} · {(d.get("name") or "")[:18]}', callback_data=f'bkm_{k}'))  # 16.12: понятно, что это отправка
     m.add(InlineKeyboardButton(text='📮 Документы: отправили / получили', callback_data='bkp_list'))  # 26.11
     from handlers.admin.bank_check_now import button as check_button  # 7.12: проверить оплаты сейчас
     m.add(InlineKeyboardButton(text='➕ Выставить счёт / акт', callback_data='bk_new'), check_button())
