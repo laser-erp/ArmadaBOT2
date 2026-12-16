@@ -186,6 +186,10 @@ def _etrn_progress(o, f):
     driver = str(o.get('driverName') or 'Водитель')
     now = datetime.datetime.now(MSK).strftime('%Y-%m-%dT%H:%M:%S+03:00')
     steps = []
+    # «сдал» — по убытию с выгрузки: если NEP уже стоял по прибытию (ранний синк), уточняем на время убытия
+    if f.get('unload_depart') and nep.get('unloadAt') and nep.get('unloadAt') != f['unload_depart']:
+        nep['unloadAt'] = f['unload_depart']
+        steps.append({'etrnDriverNep': dict(nep)})
     if f.get('loaded_at') and not nep.get('loadAt'):
         nep['loadAt'] = f['loaded_at']
         nep['loadBy'] = driver
