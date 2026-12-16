@@ -46,7 +46,8 @@ def run(today=None):
         except Exception:
             logging.exception('Напоминание об оплате: %s', rs[0][2])
             continue
-        mark(keys, 'remind', today)
+        if to:  # 16.12 (аудит): без адреса не отмечаем — иначе после добавления почты напоминание не уйдёт
+            mark(keys, 'remind', today)
         out.append((f'⏰ {rs[0][2]}: оплата не пришла — ' + (f'напомнил ({to})' if to else 'не знаю почту, напомните сами')
                     + '\n' + items_text(rs), None))
     for items in groups(rows, _alert_due, today).values():

@@ -28,6 +28,8 @@ def open_for(inn, today=None, docs=None, letters=None):
     for d in docs.values():
         if d.get('inn') != inn or not d.get('bill') or not d.get('docs_sent'):
             continue
+        if d.get('docs_got') or d.get('status') == 'paid':  # 16.12 (аудит): уже получено/оплачено — конверт не нужен
+            continue
         rec = letters.get(f'armada-{d.get("track_id")}') or {}
         if not rec.get('id') or rec.get('handed'):  # письмо не из бота или уже сдано
             continue
