@@ -27,12 +27,13 @@ def _line(rec):
 
 
 def keyboard(rows, limit=8):
-    """По два дела на счёт: платёжка на подпись и «оплачено» (те же кнопки, что в письме)."""
+    """Кнопки по НОМЕРУ СТРОКИ списка (16.12, Евгений: «как сверять с кнопками?»): раньше для счёта без
+    номера кнопка была «№1» (внутренний id) — путалось с «без номера» в списке. Теперь 1) 2) 3)… в списке
+    и «Платёжка №1» / «Оплачено №1» — по тому же номеру строки."""
     m = InlineKeyboardMarkup(row_width=2)
-    for bid, rec in rows[:limit]:
-        tag = f'№ {rec["no"]}' if rec.get('no') else f'№{bid}'
-        m.row(InlineKeyboardButton(text=f'🏦 Платёжка {tag}', callback_data=f'sb_pp_{bid}'),
-              InlineKeyboardButton(text=f'✅ Оплачено {tag}', callback_data=f'sb_paid_{bid}'))
+    for i, (bid, rec) in enumerate(rows[:limit], start=1):
+        m.row(InlineKeyboardButton(text=f'🏦 Платёжка №{i}', callback_data=f'sb_pp_{bid}'),
+              InlineKeyboardButton(text=f'✅ Оплачено №{i}', callback_data=f'sb_paid_{bid}'))
     return m
 
 
@@ -45,7 +46,10 @@ async def scheta(message: Message):
         return
     left = len(rows) - 8
     tail = f'\n…и ещё {left} — они в письмах.' if left > 0 else ''
-    await message.answer('🧾 Счета поставщиков к оплате:\n' + '\n'.join(_line(r) for _, r in rows) + tail,
+    lines = [f'{i}. {_line(r)[2:]}' for i, (_, r) in enumerate(rows, start=1)]  # 1. … 2. … — как на кнопках
+    await message.answer('🧾 Счета поставщиков к оплате:\n' + '\n'.join(lines) + tail +
+                         '\n\n🏦 Платёжка №N — пришлю счёт/платёжку на подпись; ✅ Оплачено №N — отметить оплаченным '
+                         '(бот уберёт из списка; оплату из выписки Точки тоже подтягивает сам).',
                          reply_markup=keyboard(rows))
 
 

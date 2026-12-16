@@ -24,8 +24,9 @@ COMMANDS = [
 ]
 ADMIN_COMMANDS = [BotCommand('admin', '🛡 Админ-панель'), BotCommand('driver', '🚛 Режим водителя')] + COMMANDS
 # 8.12 (Евгений: «зачем в меню админа кабинет, связь с админом и режим водителя?»): админу — только своё; /driver по-прежнему работает, если набрать
-ADMIN_MENU = [BotCommand('admin', '🛡 Админ-панель'), BotCommand('razgruzka', '🚚 Факт разгрузки')] + \
-    [c for c in COMMANDS if c.command in ('start', 'help', 'expense')]  # 15.12: /razgruzka — факт разгрузки по заказу
+ADMIN_MENU = [BotCommand('admin', '🛡 Админ-панель'), BotCommand('oplata', '💳 Оплаты: кто, сколько, когда'),
+              BotCommand('scheta', '🧾 Счета поставщиков'), BotCommand('razgruzka', '🚚 Факт разгрузки')] + \
+    [c for c in COMMANDS if c.command in ('start', 'help', 'expense')]  # 16.12: /oplata и /scheta — в меню (в MAX тоже)
 
 
 async def setup_commands(bot, admins):
