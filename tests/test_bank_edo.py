@@ -28,8 +28,9 @@ from gs import pay_calendar as pc  # noqa: E402
 TODAY = datetime.date.today()
 ISO = TODAY.isoformat()
 DMY = f'{TODAY:%d.%m.%Y}'
-bank_store.save('docs', {'k1': {'bill': 'B', 'act': 'A', 'bill_no': '90', 'name': "ООО 'Артдекор'", 'inn': '7814717600',
-                                'status': 'open', 'cal_row': 36, 'track_id': 27}})
+_REC = {'bill': 'B', 'act': 'A', 'bill_no': '90', 'name': "ООО 'Артдекор'", 'inn': '7814717600',
+        'status': 'open', 'cal_row': 36, 'track_id': 27}
+bank_store.save('docs', {'k1': dict(_REC), 't27': dict(_REC)})  # счёт по заявке k1 и по заказу t27
 
 PUT, SCANS, ROWS = [], [], {36: [''] * 16}
 class WS:
