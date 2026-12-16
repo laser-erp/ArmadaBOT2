@@ -37,9 +37,9 @@ x
 ПРИХОА
 16.12.26 14:50"""
 assert sr.is_shop_receipt(OCR)
-assert sr.total(OCR) == 460, sr.total(OCR)
-assert sr.total('ИТОГ =1285.00') == 1285 and sr.total('ИТОГО 1 250,50') == 1250.5
-assert sr.total('нет суммы') == 0
+assert sr.total_num(OCR) == 460 and sr.total(OCR) == '460', (sr.total_num(OCR), sr.total(OCR))
+assert sr.total_num('ИТОГ =1285.00') == 1285 and sr.total_num('ИТОГО 1 250,50') == 1250.5
+assert sr.total('ИТОГ =1285.00') == '1285' and sr.total('нет суммы') == '' and sr.total_num('нет суммы') == 0
 assert 'АЗК 402' in sr._rule_supplier(OCR) and 'РН-Северо' in sr._rule_supplier(OCR), sr._rule_supplier(OCR)
 assert sr._rule_date(OCR) == '16.12.2026 14:50', sr._rule_date(OCR)
 

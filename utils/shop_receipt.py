@@ -33,8 +33,8 @@ def _num(s):
     return int(m.group(1)) + (int(m.group(2)) / 100 if m.group(2) else 0)
 
 
-def total(text):
-    """Сумма по чеку: «ИТОГ =460.00», «итог _ ~=460.00», «БЕЗНАЛИЧНЫМИ =460 .00» → число (int/float) или 0."""
+def total_num(text):
+    """Сумма по чеку числом: «ИТОГ =460.00», «итог _ ~=460.00», «БЕЗНАЛИЧНЫМИ =460 .00» → int/float или 0."""
     t = str(text or '')
     for p in (r'(?i)\bитог\w*[^\d\n]{0,18}(\d[\d\s]{0,11}(?:[.,]\d{2})?)',
               r'(?i)безналичн\w*[^\d\n]{0,10}(\d[\d\s]{0,11}(?:[.,]\d{2})?)',
@@ -50,6 +50,12 @@ def total(text):
         return 0
     best = max(set(amts), key=amts.count)
     return int(best) if best == int(best) else best
+
+
+def total(text):
+    """Сумма по чеку строкой («1285» / «460.5») или '' — как раньше (совместимость)."""
+    v = total_num(text)
+    return '' if not v else (str(int(v)) if v == int(v) else str(v))
 
 
 def _rule_name(text):
@@ -117,7 +123,7 @@ def _llm(text):
 def parse(text):
     """Кассовый чек → {'name','sum','supplier','date'} (нейросеть + правила; правила заполняют пустое)."""
     t = str(text or '')
-    out = {'name': _rule_name(t), 'sum': total(t), 'supplier': _rule_supplier(t), 'date': _rule_date(t)}
+    out = {'name': _rule_name(t), 'sum': total_num(t), 'supplier': _rule_supplier(t), 'date': _rule_date(t)}
     llm = _llm(t) or {}
     for k in ('name', 'supplier', 'date'):
         v = str(llm.get(k) or '').strip()
