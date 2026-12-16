@@ -136,6 +136,10 @@ async def post_track_job(bot):
         from utils.post_track import take_fails
         for row, who, track, status in take_fails():
             await notify(bot, config.admin, row, who, track, status)
+        from handlers.admin.track_arrive import notify as notify_arrive  # 16.12: «прибыло в отделение» → заказчику письмо само
+        from utils.post_track import take_arrives
+        for row, who, track, status in take_arrives():
+            await notify_arrive(bot, config.admin, row, who, track, status)
     except Exception:
         logging.exception('Почта России: проверка треков')
 
