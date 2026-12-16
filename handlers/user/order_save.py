@@ -64,7 +64,14 @@ async def save_order(message: Message, state: FSMContext, db: AsyncSession, rout
     await message.answer(text_order.format(id, dt_time, rider.username, args['car_number'], args['track'], args['mileage']),
                          parse_mode='HTML', reply_markup=markup)
 
+    # 16.12 (Евгений: «почему сообщение, что водитель принял заказ, приходит на „На загрузке“?»): это не принятие
+    # заявки (оно было при «✅ Принял»), а СОЗДАНИЕ заказа — пишем понятно, с временем прибытия на загрузку.
+    try:
+        from utils import trip_times
+        arr = trip_times.hm((trip_times.get(f'u{message.from_user.id}') or {}).get('arrive', ''))
+    except Exception:
+        arr = '—'
     for admin in config.admin:
-        send_message(admin, f'\u041d\u043e\u0432\u044b\u0439 \u0437\u0430\u043a\u0430\u0437 \u043f\u0440\u0438\u043d\u044f\u043b {rider.username} \u043f\u043e \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0443 {args["track"]}')
+        send_message(admin, f'🚚 {rider.username} на загрузке — создан заказ №{id} (прибытие {arr}): {args["track"]}')
 
     await state.finish()
