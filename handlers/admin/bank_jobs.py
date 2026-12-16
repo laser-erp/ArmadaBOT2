@@ -4,7 +4,7 @@ import datetime
 import logging
 
 from aiogram import Dispatcher
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, Message
 
 import config
 from utils import bank_store
@@ -209,5 +209,15 @@ async def payments(query: CallbackQuery):
     await query.message.answer(text, reply_markup=m)
 
 
+async def oplata_cmd(message: Message):
+    """16.12 (Евгений: «/oplata» → пустое «Выберите, что сделать»): /oplata — та же «💳 Оплаты»,
+    что кнопка в админ-панели: кто, сколько и когда должен заплатить (по «Платёжному календарю»)."""
+    if message.from_user.id not in config.admin:
+        return
+    import types
+    await payments(types.SimpleNamespace(from_user=message.from_user, message=message))
+
+
 def register_bank_jobs(dp: Dispatcher):
     dp.register_callback_query_handler(payments, lambda c: c.data == 'bank_list', state='*')
+    dp.register_message_handler(oplata_cmd, commands=['oplata'], state='*')  # 16.12: /oplata — «💳 Оплаты»
