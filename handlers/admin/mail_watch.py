@@ -43,6 +43,8 @@ async def _zayavka(bot, letter, name, path, text, how, fields, mark=''):
     src = store.path(zid, 'src' + os.path.splitext(name)[1].lower())
     shutil.copy(path, src)
     fields['date'] = fields['date'].strftime('%d.%m.%Y') if fields.get('date') else ''
+    from utils import zayavka_history  # 16.12: контакты/адреса/ставка — из прошлой заявки этого же заказчика
+    fields, cached = zayavka_history.fill(fields, zid)
     bank_store.remember_name(fields.get('customer'), fields.get('inn'))  # 30.11: заказчик — по ИНН
     if fields.get('inn') and _sender(letter):  # 30.11: почта заказчика — с которой пришла заявка
         bank_store.save_client(fields['inn'], email=_sender(letter), **({'name': fields['customer']}
@@ -72,7 +74,8 @@ async def _zayavka(bot, letter, name, path, text, how, fields, mark=''):
         await bot.send_message(a, f'📧 Новая заявка из почты ({letter.get("box", "")})\nОт: {letter["from"]}'
                                   + (f'\nЛогист: {meta["mail_contact"]}' if meta.get('mail_contact') else '')
                                   + f'\nТема: {letter["subject"]}{mark}\n\n'
-                                  + summary(meta) + ('\n\n' + glued if glued else '\n\nКому отправить?'),
+                                  + summary(meta) + ('\n\n' + zayavka_history.note(cached) if cached else '')
+                                  + ('\n\n' + glued if glued else '\n\nКому отправить?'),
                                reply_markup=m)
 
 
