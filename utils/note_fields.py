@@ -10,6 +10,10 @@ def fields_from(text):
     """→ {'unload': …, 'unload_contact': …, 'load': …, 'load_contact': …} что нашли."""
     t = ' '.join((text or '').split())
     out, where = {}, None
+    # 16.12: «Контакт на выгрузке: Пётр +7…» / «Контакт на загрузке: …» — явная подпись (без «Выгрузка:» перед ней)
+    for m in re.finditer(r'(?i)контакт\w*\s+на\s+(выгруз\w*|разгруз\w*|загруз\w*|погруз\w*)\s*:?\s*([^,;\n]+)', t):
+        w = 'unload' if m.group(1).lower().startswith(('выг', 'разг')) else 'load'
+        out.setdefault(f'{w}_contact', m.group(2).strip(' ,;.'))
     for m in re.finditer(r'\b' + PARTS + r'\s*:?\s*(.*?)(?=[\s,;]*\b' + PARTS + r'\b|$)', t, re.I):
         label, value = m.group(1).lower(), m.group(2).strip(' ,;.')
         if not value:

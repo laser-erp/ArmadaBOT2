@@ -22,6 +22,10 @@ async def finish(message: Message, state: FSMContext, db, zid, src, text, how, f
     if got_fns:
         await message.answer('🏢 Из ФНС подтянул заказчику: ' + ', '.join(got_fns) + '.')
     fields['date'] = fields['date'].strftime('%d.%m.%Y') if fields.get('date') else ''
+    from utils import zayavka_history  # 16.12: контакты/адреса/ставка — из прошлой заявки этого же заказчика
+    fields, cached = zayavka_history.fill(fields, zid)
+    if cached:
+        await message.answer(zayavka_history.note(cached))
     from utils.zayavka_resend import digest
     meta = store.save(zid, src=src, src_hash=digest(src), how=how, text=text, fields=fields, extra=[])
     await state.reset_state(with_data=False)
