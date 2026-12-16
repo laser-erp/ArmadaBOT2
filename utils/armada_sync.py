@@ -55,17 +55,27 @@ def _token(force=False):
             tok = e.get('token') or tok
         except Exception:
             logging.warning('АРМАДА: супер-токен не получили — пишу обычным токеном логиста')
-        _tok.update({'value': tok, 'exp': datetime.datetime.now().timestamp() + 45 * 60})
+        _tok.update({'value': tok, 'exp': datetime.datetime.now().timestamp() + 15 * 60})
         return tok
 
 
+def _call(method, path, body=None):
+    """Запрос с токеном; при 401/403 (протух супер-токен) — перелогиниться и повторить один раз."""
+    try:
+        return _http(method, path, body, token=_token())
+    except RuntimeError as e:
+        if ' 401 ' in str(e) or ' 403 ' in str(e):
+            return _http(method, path, body, token=_token(force=True))
+        raise
+
+
 def _get_order(oid):
-    d = _http('GET', f'/admin/super/orders/{oid}', token=_token())
+    d = _call('GET', f'/admin/super/orders/{oid}')
     return d.get('order') or {}
 
 
 def _patch(oid, order):
-    d = _http('PATCH', f'/admin/orders/{oid}', {'order': order}, token=_token())
+    d = _call('PATCH', f'/admin/orders/{oid}', {'order': order})
     return d.get('order') or order
 
 
