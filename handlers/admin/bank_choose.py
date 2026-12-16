@@ -90,10 +90,15 @@ async def screen(message, key, state):
     key = find(key)
     await state.update_data(bk_key=key, bkm_sel={**((await state.get_data()).get('bkm_sel') or {}), key: []})
     doc, gr, _ = await _state(state, key)
-    head = f'Что отправить {doc.get("name", "заказчику")}? Нажимайте — по одному или всё сразу.'
+    # 16.12 (Евгений: «а почему снова это? я же уже сформировал счета»): это НЕ пересоздание счёта/акта —
+    # здесь выбираем, что вложить в письмо заказчику (отправка), либо отмечаем «уже отправил сам».
+    head = (f'📤 Отправить письмом {doc.get("name", "заказчику")}? Счёт и акт уже сформированы — '
+            'выберите, что вложить в письмо (по одному или всё сразу).')
     if 'd' not in gr:
         head += '\nФайлов от водителя по этому заказу нет.'
-    await message.answer(head, reply_markup=keyboard(key, gr, []))
+    kb = keyboard(key, gr, [])
+    kb.row(_btn('✅ Уже отправил сам — отметить дату', f'bkp_k_{key}'))  # 16.12: без отправки ботом
+    await message.answer(head, reply_markup=kb)
 
 
 async def press(query: CallbackQuery, state: FSMContext):

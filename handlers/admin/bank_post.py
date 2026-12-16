@@ -64,7 +64,7 @@ async def menu(query: CallbackQuery):
     for k, d in items:
         state = f'в пути с {_d(d["docs_sent"])}' if d.get('docs_sent') else 'не отправлены'
         m.add(_btn(f'№{d.get("bill_no", "")} · {(d.get("name") or "")[:20]} — {state}', f'bkp_k_{k}'))
-    await query.message.answer('📮 Документы (счёт, акт, ТТН) — выберите счёт:', reply_markup=back_btn.add(m))
+    await query.message.answer('📮 Документы (счёт, акт, ТТН): отметить дату отправки / получения — выберите счёт:', reply_markup=back_btn.add(m))
 
 
 async def pick(query: CallbackQuery, state: FSMContext):

@@ -70,8 +70,9 @@ def cbs(m): return [b.callback_data for r in m.inline_keyboard for b in r]
 st = State()
 asyncio.run(bc.screen(Msg(), 'k1', st))
 text, kb = SENT[-1]
-assert text.startswith('Что отправить ООО Ромашка?') and labels(kb)[:3] == ['⬜ 🧾 Счёт №77', '⬜ 📄 Акт №77', '⬜ 📎 Документы водителя (3)'], labels(kb)
+assert text.startswith('📤 Отправить письмом ООО Ромашка?') and 'Счёт и акт уже сформированы' in text and labels(kb)[:3] == ['⬜ 🧾 Счёт №77', '⬜ 📄 Акт №77', '⬜ 📎 Документы водителя (3)'], labels(kb)
 assert '⬜ ☑️ Всё сразу' in labels(kb) and 'bkq_b_k1' in cbs(kb)
+assert 'bkp_k_k1' in cbs(kb) and any('Уже отправил сам' in x for x in labels(kb))  # 16.12: отметить без отправки
 
 asyncio.run(bc.press(Q('bkq_a_k1'), st))   # только акт
 assert SENT[-1][0] == 'Выбрано: Акт №77', SENT[-1][0]
