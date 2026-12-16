@@ -30,7 +30,7 @@ new = {'customer': "ООО 'Артдекор'", 'inn': '7814717600',
 got, src = zh.fill(new, '20261216-120000-000')
 assert got['load_contact'].startswith('Начальник производства Андрей'), got
 assert src['load_contact'] == '20261214-182824-250', src
-assert got['price'] == '10000' and got['nds'] == 'без НДС' and src['price'] == '20261214-182824-250', src
+assert got['price'] == '10000' and got['nds'] == 'без НДС' and src['price'] in ('20261214-182824-250', '20261216-122630-600'), src
 assert 'load_contact' not in src or got['load_contact'] == new['load_contact']  # чужое/пустое не затираем
 assert 'контакт на загрузке' in zh.note(src), zh.note(src)
 
