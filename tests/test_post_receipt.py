@@ -5,7 +5,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from utils.post_receipt import parse, same_customer  # noqa: E402
+from utils.post_receipt import parse, same_customer, norm  # noqa: E402
 
 
 def text(name):
@@ -30,4 +30,9 @@ assert parse(txt) == {'track': '19435556025852', 'to': 'ООО АТП-15 ЛОГ�
 assert same_customer('ООО АТП-15 ЛОГИСТИКА', 'ООО «АТП-15 Логистика»')
 assert parse('ДОГОВОР-ЗАЯВКА №5\nЗагрузка: Салова 27\nСтавка 9000') is None
 assert parse('Кассовый чек\nБампер Валдай 10906.00\nООО БалтКам') is None  # не почта — не чек отправки
+# 16.12 (аудит 3.3): полные формы организаций — как ООО/ИП
+assert norm('Общество с ограниченной ответственностью «АТП-15 Логистика»') == norm('ООО «АТП-15 Логистика»') == 'атп-15 логистика'
+assert norm('Индивидуальный предприниматель Лунев Алексей') == norm('ИП Лунев Алексей')
+assert same_customer('Индивидуальный предприниматель Лунев Алексей Владимирович', 'ИП Лунев Алексей Владимирович')
+assert same_customer('Общество с ограниченной ответственностью «АТП-15 Логистика»', 'ООО «АТП-15 Логистика»')
 print('OK')

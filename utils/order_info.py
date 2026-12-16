@@ -11,17 +11,26 @@ def fields_for(track_id):
     from utils import zayavka_queue as zq
     from utils.note_fields import fields_from
     metas = [m for _, m in zq._all() if str(m.get('track_id') or '') == str(track_id)]
-    sources = []  # по точности: дописанное к заявкам, отправленное водителю, остальное
-    for m in metas:
-        for note in m.get('extra') or []:
+    sources = []  # по точности: свежие «Дописать» (поздняя правка важнее), потом поля заявок
+    for m in reversed(metas):  # metas отсортированы по номеру заявки (старые → новые)
+        for note in reversed(m.get('extra') or []):
             sources.append(fields_from(note))
     sources += [m.get('fields') or {} for m in sorted(metas, key=lambda m: not m.get('sent'))]
     out = {}
     for k in KEYS:
-        vals = [str(s.get(k) or '').strip() for s in sources if s.get(k)]
-        out[k] = next((v for v in vals if not re.search(VAGUE, v)), vals[0] if vals else '')
-    if out['unload'] and re.search(VAGUE, out['unload']):  # «Новгородская ул., точный адрес и контакт дадут»
-        out['unload'] = re.split(r'(?i),?\s*(?:точный\s+адрес|адрес\s+и\s+контакт|контакт\s+дадут)', out['unload'])[0]
+        vals = [str(s.get(k) or '').strip() for s in sources if str(s.get(k) or '').strip()]
+        good = next((v for v in vals if not re.search(VAGUE, v)), '')
+        # 16.12 (аудит 1.9): размытое («адрес и контакт дадут») не возвращаем как адрес/контакт
+        if good:
+            out[k] = good
+        elif k in ('load', 'unload') and vals:
+            out[k] = vals[0]  # адрес: даже размытый — его обрежем ниже до «Новгородская ул.»
+        else:
+            out[k] = ''
+    for k in ('load', 'unload'):
+        if out[k] and re.search(VAGUE, out[k]):  # «Новгородская ул., точный адрес и контакт дадут»
+            tail = re.split(r'(?i),?\s*(?:точный\s+адрес|адрес\s+и\s+контакт|контакт\s+дадут)', out[k])[0].strip(' ,;')
+            out[k] = '' if re.search(VAGUE, tail) else tail
     full = zq.for_track(track_id)[1] or {}
     out['customer'] = zq.customer_name(full.get('fields') or {})
     out['date'] = str((full.get('fields') or {}).get('date') or '')[:10]

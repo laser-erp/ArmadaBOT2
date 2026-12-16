@@ -124,7 +124,11 @@ def _full_text(m):
 
 def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
     """(новый last_uid, [{uid, from, subject, files:[(имя, путь)]}]). last_uid None — первый раз: только запомнить.
-    on_uid(uid) — вызывается перед разбором каждого письма (14.12: по нему видно, на каком письме завис разбор)."""
+    on_uid(uid) — вызывается перед разбором каждого письма (14.12: по нему видно, на каком письме завис разбор).
+
+    16.12 (аудит 1.13): за один заход разбираем пачку до 20 новых писем и возвращаем UID **последнего
+    обработанного** (а не max(uids)) — остальные заберёт следующий заход (mail_watch ходит циклом),
+    и >20 новых писем больше не теряются."""
     box = _connect(box_settings)
     try:
         box.select('INBOX', readonly=True)
@@ -134,8 +138,11 @@ def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
             return last_uid or 0, []
         if last_uid is None:
             return max(uids), []
+        new = [u for u in uids if u > last_uid][:20]
+        if not new:
+            return last_uid, []
         out = []
-        for uid in [u for u in uids if u > last_uid][:20]:
+        for uid in new:
             if on_uid is not None:
                 on_uid(uid)
             _, msg = box.uid('fetch', str(uid), '(BODY.PEEK[])')
@@ -155,7 +162,7 @@ def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
                         'in_reply_to': ' '.join(x for x in (m.get('In-Reply-To'), m.get('References')) if x),
                         'body': body_text(m),
                         **({'full': _full_text(m)} if b'pochta.ru' in msg[0][1] else {})})  # 1.12: настройки API Почты
-        return max(uids), out
+        return new[-1], out
     finally:
         try:
             box.logout()

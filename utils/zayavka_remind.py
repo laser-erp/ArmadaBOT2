@@ -45,7 +45,9 @@ def _at(meta, key):
 
 def due(meta, now):
     """Что пора сделать: 'remind' / 'warn' / 'evening' / 'before'."""
-    if not meta.get('sent') or meta.get('replaced_by') or not meta.get('message_id'):
+    # 16.12 (аудит 2.16): по отменённой/выполненной/уже начатой (есть track_id) заявке не напоминаем
+    if not meta.get('sent') or meta.get('replaced_by') or not meta.get('message_id') \
+            or meta.get('cancelled') or meta.get('done') or meta.get('track_id'):
         return []
     sent = _at(meta, 'sent_at')
     if not sent:

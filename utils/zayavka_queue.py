@@ -38,8 +38,8 @@ def is_open(meta, now):
     заявка, присланная СЕГОДНЯ или ПРИНЯТАЯ водителем (пока заказ не начат), актуальна, даже если дата
     погрузки в заявке вчерашняя (в PDF была 15.12, а рейс 16.12)."""
     sent = _sent_at(meta)
-    if not meta.get('sent') or not sent or meta.get('replaced_by') or meta.get('done'):
-        return False
+    if not meta.get('sent') or not sent or meta.get('replaced_by') or meta.get('done') or meta.get('cancelled'):
+        return False  # 16.12 (аудит 2.16): отменённая заявка не открыта
     day, _ = load_at(meta.get('fields', {}), now)
     if day and day >= now.date():
         return True

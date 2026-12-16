@@ -5,8 +5,10 @@ files/ выкладка не трогает (deploy копирует тольк�
 import datetime
 import json
 import os
+import threading
 
 BASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'files', 'zayavki')
+_LOCK = threading.RLock()  # 16.12 (аудит 3.5): чтение-изменение-запись meta.json под локом + атомарная замена
 
 
 def new():
@@ -34,7 +36,18 @@ def load(zid):
 
 
 def save(zid, **changes):
-    meta = {**load(zid), **changes}
-    with open(path(zid, 'meta.json'), 'w', encoding='utf-8') as f:
-        json.dump(meta, f, ensure_ascii=False, default=str)
+    with _LOCK:
+        meta = {**load(zid), **changes}
+        p = path(zid, 'meta.json')
+        tmp = f'{p}.{os.getpid()}.{threading.get_ident()}.tmp'
+        try:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(meta, f, ensure_ascii=False, default=str)
+            os.replace(tmp, p)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return meta

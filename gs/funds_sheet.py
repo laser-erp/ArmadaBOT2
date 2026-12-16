@@ -40,10 +40,13 @@ def matrix(start=None, end=None):
     out.append(['СВОД ЗА ПЕРИОД', start, end, '', '', '', '', ''])
     for fund, p in per.items():
         # 10.12: без ведущего «+» — Google принимал такую строку за формулу (#ERROR!)
+        other = p.get('self_in', 0) + p.get('cash_in', 0)  # 16.12: свои переводы/наличные — не доход
         note = (f'пополнено {_money(p["topup"])}, израсходовано {_money(p["spent"])}, '
                 f'возврат {_money(p["returned"])}') if fund != 'Основной' else (
-            f'поступления {_money(p["in"])}, списания {_money(p["out"])}, в фонды {_money(p["to_funds"])}')
-        out.append(['Свод', start, fund, '', round(p['topup'] + p['in'], 2),
+            f'поступления {_money(p["in"])}'
+            + (f', свои/наличные {_money(other)}' if other else '')
+            + f', списания {_money(p["out"])}, в фонды {_money(p["to_funds"])}')
+        out.append(['Свод', start, fund, '', round(p['topup'] + p['in'] + other, 2),
                     round(p['spent'] + p['out'] + p['to_funds'], 2), '', note])
     out.append(['', '', '', '', '', '', '', ''])
     out.append(['ДВИЖЕНИЕ (последние %d дней)' % MOVE_DAYS, '', '', '', '', '', '', ''])
@@ -51,7 +54,7 @@ def matrix(start=None, end=None):
     for r in rows:
         if r['date'] < since:
             continue
-        income = r['amount'] if r['kind'] in (ledger.TOPUP, ledger.INCOME) else ''
+        income = r['amount'] if r['kind'] in (ledger.TOPUP, ledger.INCOME, ledger.SELF_IN, ledger.CASH_IN) else ''
         spend = r['amount'] if r['kind'] in (ledger.SPEND, ledger.RETURN, ledger.PAYMENT,
                                              ledger.TRANSFER_SELF, ledger.TRANSFER_IN) else ''
         out.append(['Движение', r['date'], r['fund'], r['kind'],

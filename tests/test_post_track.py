@@ -1,5 +1,6 @@
 """1.12: трек Почты — вручено → дата в G календаря, принято → F (если пусто). Без сети."""
 import os
+import re
 import sys
 import types
 
@@ -56,4 +57,10 @@ assert pt.take_arrives() == [], out
 pt.history = lambda t: [(1, '2026-12-06', 'Неудачная попытка вручения')]
 out = pt.check()
 assert pt.take_offers() == [] and 'Неудачная попытка' in out[0], out  # второй статус — обычное сообщение
+# 16.12 (аудит 1.4/2.9): «Вручение разрешено» — ещё не вручено и не «прибыло»; SENT — только Принято/Приём
+assert not re.search(pt.ARRIVE, 'Вручение разрешено') and not re.search(pt.GOT, 'Вручение разрешено')
+assert re.search(pt.ARRIVE, 'Прибыло в место вручения') and re.search(pt.ARRIVE, 'Ожидает адресата в месте вручения')
+assert re.search(pt.SENT, 'Принято в отделении связи') and re.search(pt.SENT, 'Приём')
+assert not re.search(pt.SENT, 'Покинуло место приема') and not re.search(pt.SENT, 'Прибыло в место вручения')
+assert not re.search(pt.SENT, 'Неудачная попытка вручения') and not re.search(pt.SENT, 'Получено')
 print('OK')
