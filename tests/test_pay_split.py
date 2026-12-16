@@ -56,4 +56,23 @@ assert PAID == [] and out == [], (PAID, out)
 p = bank_store.load('pay_pick')['n']
 assert p['sent'] is False and 'По назначению похоже' in p['note'] and any(r.get('suggest') for r in p['rows']), p
 assert not any(r.get('suggest') for r in p['rows'] if r['row'] in (15, 16, 17, 18)), p['rows']
+
+# 16.12: номера счетов — только от «счёт/сч.»; «договор №12» / «заявка №45» — не счета; «Счет» без ё тоже понимаем
+from utils.pay_split import bills_in, bill_of
+assert bills_in('Оплата по договору № 12 от 01.12.2026') == set(), bills_in('Оплата по договору № 12 от 01.12.2026')
+assert bills_in('Оплата по заявке № 45') == set()
+assert bills_in('Оплата по счёту №81 (договор №15)') == {'81'}, bills_in('Оплата по счёту №81 (договор №15)')
+assert bills_in('Оплата по счёту №80 от 30.11.26, №84 от 05.12.26, №83 от 03.12.26 без НДС') == {'80', '84', '83'}
+assert bills_in('Оплата по сч. №79, 80') == {'79', '80'}
+assert bills_in('Оплата по счетам 79 и 80') == {'79', '80'}
+assert bill_of('Счет №81; 1 б.д.') == '81' and bill_of('Счёт №81') == '81' and bill_of('Заявка №5') == ''
+
+# повторная оплата: все счета из назначения уже оплачены, сумма сходится → не спрашиваем, помечаем разобранным
+PAID.clear(); bank_store.save('pay_pick', {})
+for _rn in (11, 14, 13):
+    ROWS[_rn - 1][8] = '2026-12-16'
+out = pay_split.run([T('r', '31000.00', 'ИП Мирончук Константин Олегович', MIR_PURPOSE)], set())
+assert PAID == [] and out and 'повторную оплату' in out[0], (PAID, out)
+assert (bank_store.load('pay_pick') or {}).get('r', {}).get('done') is True
+ROWS[12][8] = '10.12.2026'  # вернуть №83 (строка 13) как было
 print('OK')

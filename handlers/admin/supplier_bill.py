@@ -45,9 +45,21 @@ async def send_invoice_files(message, rec, bid=''):
 async def pp(query: CallbackQuery, state: FSMContext):
     bid = query.data.split('_')[-1]
     rec = sb.get(bid)
-    await query.answer()
+    try:
+        await query.answer()
+    except Exception:
+        pass
     if not rec:
         await query.message.answer('Счёт не нашёл.')
+        return
+    # 16.12 (аудит): платёжка уже создана (to_sign с request_id) — не создаём вторую, показываем ссылку на подпись
+    if rec.get('status') == 'to_sign' and rec.get('request_id'):
+        m = InlineKeyboardMarkup(row_width=2).row(_b('🆕 Новая платёжка', f'sb_ppn_{bid}'), _b('✅ Оплачено', f'sb_paid_{bid}'))
+        await query.message.answer(
+            f'🏦 Платёжка по счёту №{rec.get("no") or bid} уже создана и ждёт подписи в банке'
+            + (f':\n{rec.get("url")}' if rec.get('url') else ' (раздел «Платежи» → «На подпись»).')
+            + '\nКогда деньги уйдут — бот увидит списание в выписке и отметит счёт оплаченным сам. '
+              'Если платёжку нужно создать заново — «🆕 Новая платёжка».', reply_markup=m)
         return
     await send_invoice_files(query.message, rec, bid)  # 16.12: сначала сам счёт файлом — для просмотра
     lack = sb.missing(rec)
@@ -117,6 +129,13 @@ async def go(query: CallbackQuery):
                                + '\nКогда деньги уйдут — бот увидит списание в выписке.')
 
 
+async def ppn(query: CallbackQuery, state: FSMContext):
+    """16.12: «🆕 Новая платёжка» — сбросить прежнюю (to_sign) и создать заново (pp)."""
+    bid = query.data.split('_')[-1]
+    sb.put(bid, status='open', request_id='', url='')
+    await pp(query, state)
+
+
 async def paid(query: CallbackQuery):
     bid = query.data.split('_')[-1]
     sb.put(bid, status='paid')
@@ -148,6 +167,7 @@ def register_supplier_bill(dp: Dispatcher):
     admin = lambda c: c.from_user.id in config.admin  # noqa: E731
     dp.register_callback_query_handler(pp, lambda c: admin(c) and c.data.startswith('sb_pp_'), state='*')
     dp.register_callback_query_handler(go, lambda c: admin(c) and c.data.startswith('sb_go_'), state='*')
+    dp.register_callback_query_handler(ppn, lambda c: admin(c) and c.data.startswith('sb_ppn_'), state='*')  # 16.12: пересоздать платёжку
     dp.register_callback_query_handler(paid, lambda c: admin(c) and c.data.startswith('sb_paid_'), state='*')
     dp.register_callback_query_handler(skip, lambda c: admin(c) and c.data.startswith('sb_skip_'), state='*')
     dp.register_message_handler(got_req, state='sb_req', content_types=['text', 'document', 'photo'])

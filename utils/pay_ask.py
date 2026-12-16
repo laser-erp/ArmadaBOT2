@@ -43,7 +43,7 @@ def open_row(r):
 
 
 def bill_of(r):
-    m = re.match(r'\s*Счёт\s*№\s*(\d+)', str((list(r) + [''] * 5)[4]))
+    m = re.match(r'\s*Сч[её]т\s*№\s*(\d+)', str((list(r) + [''] * 5)[4]))  # 16.12: «Счет» и «Счёт»
     return m.group(1) if m else ''
 
 
@@ -67,9 +67,23 @@ def example(rows):
     return f'1 — {later[0]}, 2 — {later[1]}' if len(rows) > 1 else f'оплатим {later[0]}'
 
 
+def _latest(vals):
+    """16.12 (аудит): максимум дат «дд.мм.гггг» — по дате, а не строкой (28.11 > 03.12 было неверно)."""
+    best, best_s = None, ''
+    for v in vals:
+        s = str(v or '')[:10]
+        try:
+            d = datetime.datetime.strptime(s, '%d.%m.%Y').date()
+        except ValueError:
+            continue
+        if best is None or d > best:
+            best, best_s = d, s
+    return best_s or max((str(v or '')[:10] for v in vals), default='')
+
+
 def letter(rows, kind='notice'):
     rows = [list(r) + [''] * 16 for r in rows]
-    got = max(str(r[6])[:10] for r in rows)
+    got = _latest([r[6] for r in rows])
     if kind == 'ask':
         return ASK.format(got=got, items=items_text(rows, False), how=HOW if len(rows) > 1 else '')
     return NOTICE.format(got=got, items=items_text(rows), example=example(rows))
@@ -169,7 +183,8 @@ def run(today=None):
             except Exception:
                 logging.exception('Дата оплаты: письмо %s', rows[0][2])
                 continue
-            mark(keys, kind, today)
+            if to:  # 16.12 (аудит): не отмечали «спрошено», если письмо не ушло (почту добавят позже — вопрос должен уйти)
+                mark(keys, kind, today)
             what = 'спросил, на какую дату запланирована оплата' if kind == 'ask' else \
                 'ответа не было — сообщил срок оплаты по заявке'
             out.append(f'💬 {rows[0][2]}: {what} ({to})\n' + items_text(rows, kind == 'notice') if to else

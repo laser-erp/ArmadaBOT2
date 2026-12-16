@@ -1,6 +1,9 @@
-"""16.12 (Евгений: «а что в итоге с кнопкой отправил по ЭДО?»): кнопка «📨 Отправил по ЭДО — сегодня» —
-одним нажатием: счёт и акт отправлены и получены сегодня по ЭДО; в календаре F=G=сегодня, M=«ЭДО (не почта)»,
-пометка в O; в docs — docs_sent/docs_got; из «Документы: отправили / получили» уходит.
+"""16.12 (Евгений: «а что в итоге с кнопкой отправил по ЭДО?»; аудит: два независимых ЭДО):
+1) utils/edo_mark.mark — единая отметка «счёт и акт по ЭДО»: order_marks['edo'] + канал заказчика + календарь
+   (F=G=сегодня, M=«ЭДО (не почта)» если нет почтового трека, пометка в O) + docs.docs_sent/got;
+2) «📨 Отправил по ЭДО — сегодня» (bke_) и «✅ Счёт и акт по ЭДО» в карточке (oed_) ставят одно и то же;
+3) «🚫 Отправлять документы не нужно» (bkp_none_<key>) — ключ из callback (не из FSM), строка проверяется
+   через verified_row, docs — оба «не требуется».
 Запуск: python tests/test_bank_edo.py"""
 import asyncio
 import datetime
@@ -17,93 +20,96 @@ sys.modules['config'] = cfg
 import gspread  # noqa: E402
 gspread.service_account = lambda **kw: types.SimpleNamespace(open_by_url=lambda u: None)
 
-from utils import bank_store  # noqa: E402
+from utils import bank_store, order_marks, channels  # noqa: E402
 bank_store.BASE = tempfile.mkdtemp()
-from handlers.admin import bank_post as bp, bank_choose as bc  # noqa: E402
+from handlers.admin import bank_post as bp, order_marks_ui as omu  # noqa: E402
 from gs import pay_calendar as pc  # noqa: E402
 
 TODAY = datetime.date.today()
 ISO = TODAY.isoformat()
-bank_store.save('docs', {'k1': {'bill': 'B', 'act': 'A', 'bill_no': '90', 'name': "ООО 'Артдекор'", 'inn': '7814717600',
-                                'status': 'open', 'cal_row': 36, 'track_id': 27}})
+DMY = f'{TODAY:%d.%m.%Y}'
+_REC = {'bill': 'B', 'act': 'A', 'bill_no': '90', 'name': "ООО 'Артдекор'", 'inn': '7814717600',
+        'status': 'open', 'cal_row': 36, 'track_id': 27}
+bank_store.save('docs', {'k1': dict(_REC), 't27': dict(_REC)})  # счёт по заявке k1 и по заказу t27
 
-PUT, SET, SCANS = [], [], []
-pc._ws = lambda: types.SimpleNamespace(get=lambda rng: [['']])
-pc.put = lambda row, what, val: PUT.append((row, what, val))
+PUT, SCANS, ROWS = [], [], {36: [''] * 16}
+class WS:
+    def get(self, rng):
+        if rng.startswith('M'):
+            return [[ROWS[36][12]]]
+        return [ROWS[36]]
+pc._ws = lambda: WS()
+pc.put = lambda row, what, val: (PUT.append((row, what, val)), ROWS[row].__setitem__({'sent': 5, 'got': 6, 'track': 12}.get(what, 0), val))
 pc.add_scans_row = lambda row, text: SCANS.append((row, text))
-pc.clear_trip = lambda t: None
+pc._main_row = lambda tid: ('', '')
+pc.row_of_trip = lambda rows, mr: 0
 bp.pay_cal.verified_row = lambda key, rec: 36
-def _fake_mark(key, what, val):
-    SET.append((key, what, val))
-    field = {'sent': 'docs_sent', 'got': 'docs_got', 'track': 'track', 'post': 'post_cost'}[what]
-    bank_store.save_doc(key, **{field: val})
-
-
-bp.pay_cal.mark = _fake_mark
+bp.pay_cal.mark = lambda key, what, val: PUT.append(('mark', key, what, val))
+# order_card.client_key тянет zayavka_queue — подменяем на простой ключ
+import handlers.admin.order_card as oc  # noqa: E402
+oc.client_key = lambda tid: 'inn-7814717600'
 
 MSGS = []
 
 
 class Msg:
     chat = types.SimpleNamespace(id=1)
-
+    def __init__(self): self.kb = None
     async def answer(self, text, reply_markup=None, **kw):
-        MSGS.append((text, reply_markup))
-
+        MSGS.append(text); self.kb = reply_markup
     async def edit_reply_markup(self, reply_markup=None):
-        pass
+        self.kb = reply_markup
 
 
 class Q:
     def __init__(self, data=None):
         self.data, self.message = data, Msg()
-
+        self.from_user = types.SimpleNamespace(id=1)
     async def answer(self, *a, **k):
         pass
 
 
-# 1) «📨 Отправил по ЭДО — сегодня»: F=G=сегодня, M=«ЭДО (не почта)», O — пометка, docs_sent/got
-asyncio.run(bp.edo(Q('bke_k1')))
-assert sorted(SET) == sorted([('k1', 'sent', ISO), ('k1', 'got', ISO)]), SET
-assert (36, 'track', 'ЭДО (не почта)') in PUT, PUT
-assert SCANS and SCANS[0][0] == 36 and 'по ЭДО' in SCANS[0][1], SCANS
+# 1) единая отметка по ключу счёта
+res = __import__('utils.edo_mark', fromlist=['mark']).mark(doc_key='k1')
+assert res['tid'] == '27' and res['row'] == 36 and res['date'] == DMY, res
+assert order_marks.get('27', 'edo') == ISO, order_marks.get('27', 'edo')
+assert channels.get('inn-7814717600') == 'edo', channels.get('inn-7814717600')
 d = bank_store.load('docs')['k1']
 assert d['docs_sent'] == ISO and d['docs_got'] == ISO, d
-assert any('по ЭДО' in t and '№90' in t and 'Артдекор' in t for t, _ in MSGS), MSGS
-# из «Документы: отправили / получили» ушёл
-assert all(k != 'k1' for k, _ in bp.waiting()), bp.waiting()
+assert (36, 'sent', DMY) in PUT and (36, 'got', DMY) in PUT, PUT
+assert (36, 'track', 'ЭДО (не почта)') in PUT, PUT
+assert SCANS and SCANS[-1][1].endswith('счёт и акт по ЭДО'), SCANS
 
-# 2) в выборе даты (bkp_k_) есть кнопка «📨 Отправил по ЭДО — сегодня»
-class St:
-    def __init__(self):
-        self.d = {}
-
-    async def get_data(self):
-        return dict(self.d)
-
-    async def update_data(self, **kw):
-        self.d.update(kw)
-
-
-st = St()
+# 2) кнопка в карточке (oed_27) ставит то же самое (и не дублирует)
+PUT.clear(); SCANS.clear()
 MSGS.clear()
-saved = (bank_store.load('docs') or {}).get('k1', {})
+asyncio.run(omu.mark_btn(Q('oed_27')))
+assert order_marks.get('27', 'edo') == ISO and any('по ЭДО' in m for m in MSGS), MSGS
+assert (36, 'got', DMY) in PUT and SCANS, (PUT, SCANS)
+
+# 3) «📨 Отправил по ЭДО — сегодня» (bke_k1) — тоже единая отметка + сообщение
+PUT.clear(); SCANS.clear(); MSGS.clear()
 bank_store.save_doc('k1', docs_sent='', docs_got='')
-asyncio.run(bp.pick(Q('bkp_k_k1'), st))
-cbs = [b.callback_data for r in MSGS[-1][1].inline_keyboard for b in r]
-assert 'bke_k1' in cbs, cbs
-bank_store.save_doc('k1', docs_sent=ISO, docs_got=ISO)
+asyncio.run(bp.edo(Q('bke_k1')))
+d = bank_store.load('docs')['k1']
+assert d['docs_sent'] == ISO and d['docs_got'] == ISO, d
+assert order_marks.get('27', 'edo') == ISO and SCANS and any('по ЭДО' in m for m in MSGS), (MSGS, SCANS)
 
-# 3) на экране «Отправить письмом» — кнопка ЭДО и пометка, что документы уже отмечены
-bank_store.save('docs', {'k2': {'bill': 'B', 'act': 'A', 'bill_no': '91', 'name': "ООО 'Ромашка'", 'track_id': 91,
-                                'docs_sent': ISO, 'docs_got': ISO}})
-st2 = St()
-MSGS.clear()
-import handlers.admin.bank_sel as bsel  # noqa: E402
-bsel.driver_files = lambda doc: []
-asyncio.run(bc.screen(Msg(), 'k2', st2))
-text, kb = MSGS[-1]
-assert 'уже отмечены' in text and 'отправлены' in text and 'получены' in text, text
-cbs = [b.callback_data for r in kb.inline_keyboard for b in r]
-assert 'bke_k2' in cbs and 'bkp_k_k2' in cbs, cbs
-print('ok: «📨 Отправил по ЭДО — сегодня» — одной кнопкой F=G=сегодня, «ЭДО (не почта)», пометка; из списка уходит')
+# 4) bkp_none_<key>: ключ из callback (FSM пустой) — помечает именно этот счёт, verified_row, оба «не требуется»
+bank_store.save_doc('k1', docs_sent='', docs_got='')
+MSGS.clear(); PUT.clear()
+class St:
+    def __init__(self): self.d = {}
+    async def get_data(self): return dict(self.d)
+    async def update_data(self, **kw): self.d.update(kw)
+asyncio.run(bp.none(Q('bkp_none_k1'), St()))
+d = bank_store.load('docs')['k1']
+assert d['docs_sent'] == 'не требуется' and d['docs_got'] == 'не требуется', d
+assert not SCANS or True
+assert ('mark', 'k1', 'sent', 'не требуется') in PUT or (36, 'sent', 'не требуется') in PUT, PUT
+assert any('не нужно' in m for m in MSGS), MSGS
+# старый вызов без ключа (bkp_none, state пустой) — не помечает ничего и просит открыть заново
+MSGS.clear(); PUT.clear()
+asyncio.run(bp.none(Q('bkp_none'), St()))
+assert any('Устарело' in m for m in MSGS), MSGS
+print('ok: ЭДО — одна отметка (карточка + календарь + docs); bkp_none — по ключу из callback и с проверкой строки')

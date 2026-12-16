@@ -11,15 +11,30 @@ from utils.pay_match import _money, similar
 
 
 def bill_of(cond):
-    m = re.match(r'\s*Счёт\s*№\s*(\d+)', str(cond or ''))
+    m = re.match(r'\s*Сч[её]т\s*№\s*(\d+)', str(cond or ''))  # 16.12: «Счет» и «Счёт»
     return m.group(1) if m else ''
 
 
 def bills_in(purpose):
-    """«по сч. №79, 80», «счета 79 и 80», «№79, №80 от 25.11» → {'79', '80'}."""
+    """Номера счетов из назначения платежа: «по сч. №79, 80», «счета 79 и 80», «счёт №80 от 30.11.26, №84 от 05.12.26».
+    16.12 (аудит): НЕ считаем номерами счетов «договор № 12» / «заявка № 45» / «акт № 3»."""
+    t = str(purpose or '')
     out = set()
-    for m in re.finditer(r'(?:№|сч[её]т\w*|сч\.)\s*№?\s*((?:\d{1,5}(?!\d|[./]\d)\s*(?:,|;|и)?\s*№?\s*)+)', str(purpose or ''), re.I):
-        out |= set(re.findall(r'\d{1,5}', m.group(1)))
+    for m in re.finditer(r'№\s*(\d{1,10})(?!\d|[./]\d)', t):
+        pre = t[max(0, m.start() - 40):m.start()].lower()
+        # ближайшее ключевое слово перед номером: «счёт/сч.» — это счёт; «договор/заявка/акт/…» — не счёт
+        best, pos = '', -1
+        for kw, kind in ((r'сч[её]т\w*|сч\.', 'bill'), (r'договор\w*', 'other'), (r'заявк\w*', 'other'),
+                         (r'акт\w*', 'other'), (r'контракт\w*', 'other'), (r'накладн\w*', 'other'),
+                         (r'ттн', 'other'), (r'транспортн\w*', 'other')):
+            ms = list(re.finditer(kw, pre))
+            if ms and ms[-1].start() > pos:
+                pos, best = ms[-1].start(), kind
+        if best == 'other':
+            continue
+        out.add(m.group(1))
+    for m in re.finditer(r'(?i)(?:сч[её]т\w*|сч\.)\s*№?\s*(\d{1,10}(?:\s*(?:,|;|и)\s*№?\s*\d{1,10})*)', t):
+        out |= set(re.findall(r'\d{1,10}', m.group(1)))
     return out
 
 
@@ -33,6 +48,9 @@ def plan(rows, t):
     by_bill = [r for r in cands if bill_of(r[3]) and bill_of(r[3]) in bills]
     if by_bill and abs(sum(_money(r[2]) for r in by_bill) - money) < 1:
         return 'match', by_bill
+    # 16.12 (аудит): в назначении названы счета — по сумме не подбираем (можно закрыть не те рейсы), только спросить
+    if bills:
+        return 'ask', cands
     combos = [c for n in range(2, min(len(cands), 8) + 1) for c in itertools.combinations(cands, n)
               if abs(sum(_money(r[2]) for r in c) - money) < 1]
     if len(combos) == 1:
@@ -89,6 +107,19 @@ def run(txs, done_ids):
                 handled = True
         if handled:
             continue
+        if bills and not any(bill_of(r[3]) in bills for r in free if similar(r[1], t)):
+            # 16.12: в назначении счета, которых среди неоплаченных нет — если все они уже оплачены и сумма сходится,
+            # это похоже на повторную оплату: не спрашиваем и помечаем разобранным.
+            paid_b = [r for r in paid_rows if similar(r[1], t) and bill_of(r[3]) in bills]
+            if paid_b and paid_b and money is not None:
+                known_b = {bill_of(r[3]) for r in paid_b}
+                total_b = sum(_money(r[2]) or 0 for r in paid_b)
+                if not (set(bills) - known_b) and abs(total_b - money) < 1:
+                    picks[t['id']] = {'done': True}
+                    out.append(f'💰 Платёж {money:,.0f} ₽ от {t["date"][8:10]}.{t["date"][5:7]} — все счета из назначения '
+                               f'уже оплачены ({", ".join("№" + b for b in sorted(known_b))}: '
+                               f'{total_b:,.0f} ₽) — похоже на повторную оплату, проверьте.'.replace(',', ' '))
+                    continue
         got = plan(free, t)
         if not got:
             continue

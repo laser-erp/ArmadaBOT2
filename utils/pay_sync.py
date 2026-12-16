@@ -34,6 +34,6 @@ def sync(rows=None):
     for key, d in bank_store.load('docs').items():
         no = str(d.get('bill_no') or '')
         if d.get('bill') and d.get('status') != 'paid' and no in paid:
-            bank_store.save_doc(key, status='paid', paid=paid[no], paid_by='календарь')
+            bank_store.save_doc(key, status='paid', paid=paid[no], paid_at=paid[no], paid_by='календарь')  # 16.12: и paid, и paid_at
             done.append(f'№{no} {d.get("name", "")} — {paid[no][8:10]}.{paid[no][5:7]}')
     return done

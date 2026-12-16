@@ -14,6 +14,8 @@ def needs(r):
     r = list(r) + [''] * 15
     if not str(r[2]).strip() or not str(r[3]).strip() or str(r[8]).strip():
         return False  # пусто или уже оплачено
+    if 'не требуется' in (str(r[5]) + ' ' + str(r[6])).lower():
+        return False  # 16.12: документы не нужны (ЭДО/наличные) — условие из заявки не перезаписываем
     cond, k = str(r[4]), str(r[10]).strip()
     if is_cash(cond):
         return False
@@ -21,7 +23,7 @@ def needs(r):
 
 
 def new_cond(old, hint):
-    m = re.match(r'\s*(Счёт\s*№\s*\d+)', old or '')
+    m = re.match(r'\s*(Сч[её]т\s*№\s*\d+)', old or '')  # 16.12: «Счет» и «Счёт»
     return (m.group(1) + '; ' if m else '') + ' '.join(hint.split())
 
 

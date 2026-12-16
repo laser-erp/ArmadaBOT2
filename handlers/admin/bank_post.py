@@ -68,9 +68,11 @@ async def menu(query: CallbackQuery):
 
 
 async def pick(query: CallbackQuery, state: FSMContext):
-    key = query.data[len('bkp_k_'):]
+    raw = query.data[len('bkp_k_'):]
+    key, forced = (raw.split('~', 1) + [''])[:2] if '~' in raw else (raw, '')
     d = bank_store.load('docs').get(key, {})
-    what = 'got' if d.get('docs_sent') else 'sent'
+    # 16.12 (аудит): из карточки приходит явное действие (bkp_k_<key>~sent|got) — не угадываем по docs
+    what = forced if forced in ('sent', 'got') else ('got' if d.get('docs_sent') else 'sent')
     await state.update_data(bkp=key, bkp_what=what)
     m = InlineKeyboardMarkup(row_width=3).add(_btn('Сегодня', 'bkp_d_0'), _btn('Вчера', 'bkp_d_1'),
                                               _btn('Другая дата', 'bkp_d_x'))
@@ -82,34 +84,25 @@ async def pick(query: CallbackQuery, state: FSMContext):
     else:
         head = f'📮 №{d.get("bill_no")} · {d.get("name")}: когда отправили документы?'
     m.add(_btn('📨 Отправил по ЭДО — сегодня', f'bke_{key}'))  # 16.12: счёт и акт по ЭДО — одной кнопкой (F=G=сегодня)
-    m.add(_btn('🚫 Отправлять документы не нужно', 'bkp_none'))  # 8.12 (Евгений): ЭДО / наличные / заказчику не нужны
+    m.add(_btn('🚫 Отправлять документы не нужно', f'bkp_none_{key}'))  # 16.12: ключ в callback (раньше брался из FSM — можно было пометить чужой счёт)
     await query.message.answer(head, reply_markup=back_btn.add(m))
 
 
 async def edo(query: CallbackQuery):
     """16.12 (Евгений: «а что в итоге с кнопкой отправил по ЭДО?»): «📨 Отправил по ЭДО — сегодня» — одной кнопкой:
-    счёт и акт отправлены и получены сегодня по ЭДО → в календаре F=G=сегодня, M=«ЭДО (не почта)», в O — пометка;
-    в docs — docs_sent/docs_got (из «Документы: отправили / получили» уходит)."""
+    единая отметка utils/edo_mark.py (order_marks['edo'] + канал, календарь F=G=сегодня, «ЭДО (не почта)», O,
+    docs_sent/got). То же делает кнопка «✅ Счёт и акт по ЭДО» в карточке заказа — теперь они согласованы."""
     key = query.data[len('bke_'):]
     d = (bank_store.load('docs') or {}).get(key)
     if not d:
         await query.message.answer('Счёт не нашёл.')
         return
-    today = datetime.date.today()
-    iso = today.isoformat()
-    pay_cal.mark(key, 'sent', iso)
-    pay_cal.mark(key, 'got', iso)
+    from utils import edo_mark
     try:
-        from gs import pay_calendar
-        rec = (bank_store.load('docs') or {}).get(key, d)
-        row = pay_cal.verified_row(key, rec)
-        if row:
-            cur = pay_calendar._ws().get(f'M{row}')[0][0]
-            if not re.fullmatch(r'\d{14}', re.sub(r'\D', '', str(cur or ''))):
-                pay_calendar.put(row, 'track', 'ЭДО (не почта)')
-            pay_calendar.add_scans_row(row, f'{today:%d.%m.%Y} счёт и акт по ЭДО')
+        res = edo_mark.mark(tid=d.get('track_id'), doc_key=key)
     except Exception:
-        logging.exception('ЭДО: пометки в календаре (№%s)', d.get('bill_no'))
+        logging.exception('ЭДО: отметка (ключ %s)', key)
+        res = {}
     try:
         await query.answer()
     except Exception:
@@ -118,21 +111,37 @@ async def edo(query: CallbackQuery):
         await query.message.edit_reply_markup(reply_markup=None)
     except Exception:
         pass
+    dmy = res.get('date') or f'{datetime.date.today():%d.%m.%Y}'
     await query.message.answer(
-        f'✅ №{d.get("bill_no")} · {d.get("name")}: отмечено — счёт и акт отправлены по ЭДО {today:%d.%m.%Y}. '
+        f'✅ №{d.get("bill_no")} · {d.get("name")}: отмечено — счёт и акт отправлены по ЭДО {dmy}. '
         'В календаре: отправка и получение — сегодня, «ЭДО (не почта)».')
 
 
 async def none(query: CallbackQuery, state: FSMContext):
-    """8.12: «бот должен уметь ставить, что отправка документов не требуется» — больше не напоминает."""
-    key = (await state.get_data()).get('bkp')
+    """8.12: «бот должен уметь ставить, что отправка документов не требуется» — больше не напоминает.
+    16.12 (аудит): ключ — из callback (bkp_none_<key>), а не из общего FSM (иначе можно пометить чужой счёт/None);
+    F пишем через verified_row (строка могла съехать), а не по старому cal_row; docs — оба «не требуется»."""
+    key = query.data[len('bkp_none_'):] if query.data.startswith('bkp_none_') else ''
+    data = await state.get_data()
+    if not key:
+        key = data.get('bkp') or ''
+    if not key:
+        await query.message.answer('Устарело — откройте счёт заново («💳 Оплаты» → «📮 Документы»).')
+        return
+    docs = bank_store.load('docs') or {}
+    if key not in docs:
+        await query.message.answer('Счёт не нашёл — откройте заново.')
+        return
     d = bank_store.save_doc(key, docs_sent='не требуется', docs_got='не требуется')
     try:
         from gs import pay_calendar
-        if d.get('cal_row'):
-            pay_calendar._ws().update(f'F{d["cal_row"]}', [['не требуется']])
+        from utils import pay_cal
+        row = pay_cal.verified_row(key, d)
+        if row:
+            pay_calendar.put(row, 'sent', 'не требуется')
     except Exception:
-        pass
+        import logging
+        logging.exception('Документы не нужны: пометка в календаре №%s', d.get('bill_no'))
     await query.message.answer(f'✅ №{d.get("bill_no")} · {d.get("name")}: документы отправлять не нужно — больше не напоминаю.')
 
 
@@ -222,7 +231,7 @@ def register_bank_post(dp: Dispatcher):
     dp.register_callback_query_handler(menu, lambda c: c.data == 'bkp_list', state='*')
     dp.register_callback_query_handler(pick, lambda c: c.data.startswith('bkp_k_'), state='*')
     dp.register_callback_query_handler(resend, lambda c: c.data == 'bkp_resend', state='*')
-    dp.register_callback_query_handler(none, lambda c: c.data == 'bkp_none', state='*')
+    dp.register_callback_query_handler(none, lambda c: c.data == 'bkp_none' or c.data.startswith('bkp_none_'), state='*')
     dp.register_callback_query_handler(edo, lambda c: c.data.startswith('bke_'), state='*')  # 16.12: отправил по ЭДО — сегодня
     dp.register_callback_query_handler(day, lambda c: c.data.startswith('bkp_d_'), state='*')
     dp.register_callback_query_handler(ask_track, lambda c: c.data == 'bkp_tr', state='*')

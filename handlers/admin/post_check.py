@@ -75,8 +75,18 @@ def _apply(row, r, first):
         pay_calendar.put(row, 'track', r['track'])
     if first and r.get('cost'):
         pay_calendar.put(row, 'post', r['cost'])
+    # 16.12 (аудит): ищем документ не только по старому cal_row, но и по номеру счёта из строки (cal_row мог съехать)
+    bill = ''
+    try:
+        from gs import pay_calendar as _pc
+        _rows = _pc._ws().get_all_values()
+        _cur = list(_rows[row - 1]) + [''] * 16 if 0 < row <= len(_rows) else [''] * 16
+        _m = re.match(r'\s*Сч[её]т\s*№\s*(\d+)', str(_cur[4]))
+        bill = _m.group(1) if _m else ''
+    except Exception:
+        bill = ''
     for key, d in bank_store.load('docs').items():
-        if d.get('cal_row') == row:
+        if d.get('cal_row') == row or (bill and str(d.get('bill_no') or '') == bill):
             bank_store.save_doc(key, docs_sent=date, **({'track': r['track']} if r.get('track') else {}),
                                 **({'post_cost': r['cost']} if first and r.get('cost') else {}))
 

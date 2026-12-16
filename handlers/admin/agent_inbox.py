@@ -50,7 +50,8 @@ def collect():
         issues.append(f'заказ {o["date"]} {o["customer"][:24]} {o["sum"]:.0f} ₽ — нет строки в календаре')
     for a, b, track in cc.duplicates(cal):
         issues.append(f'календарь: строки {a} и {b} — один трек {track} (похоже на дубль)')
-    for row, track, status, age in cc.stale_letters(cal, {}):
+    from utils import bank_store
+    for row, track, status, age in cc.stale_letters(cal, bank_store.load('post_status') or {}):
         issues.append(f'календарь стр. {row}: письмо {track} «{status}» уже {age} дн.')
     try:
         from utils import post_cost

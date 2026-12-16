@@ -72,7 +72,7 @@ TX[:] = [{'transactionId': 'old', 'paymentId': 'p', 'creditDebitIndicator': 'Cre
           'DebtorParty': {'inn': '1', 'name': 'X'}}]
 assert bank_jobs.check() == []  # первый запуск — только запомнили
 TX.append({'transactionId': 't2', 'paymentId': 'p2', 'creditDebitIndicator': 'Credit', 'status': 'Booked',
-           'documentProcessDate': '2026-11-26', 'description': 'Оплата по счёту 1', 'Amount': {'amount': 8000.0},
+           'documentProcessDate': '2026-11-26', 'description': 'Оплата по счёту 77', 'Amount': {'amount': 8000.0},
            'DebtorParty': {'inn': '761002429796', 'name': 'ИП Лунев А.В.'}})
 TX.append({'transactionId': 't3', 'paymentId': 'p3', 'creditDebitIndicator': 'Credit', 'status': 'Booked',
            'documentProcessDate': '2026-11-26', 'description': 'аванс', 'Amount': {'amount': 5000.0},

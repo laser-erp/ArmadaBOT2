@@ -68,6 +68,11 @@ text, btns = pr.on_reply({'in_reply_to': '<m1>', 'body': 'Передали в б
 assert 'не нашёл' in text and [b.callback_data for b in btns] == ['pdd_807', 'pdd_803'], btns
 ROWS[7][15] = '05.12.2026'
 assert 'до 05.12 (обещали)' in pay_view.text(ROWS, D(2026, 12, 2))
+# 16.12 (аудит): дата вручения в письме — максимум по дате, а не строкой
+rows_l = [list(ROWS[7]) + [''] * 16, list(ROWS[8]) + [''] * 16]
+rows_l[0][6], rows_l[1][6] = '28.11.2026', '03.12.2026'
+assert '03.12.2026' in pay_ask.letter(rows_l, 'ask'), pay_ask.letter(rows_l, 'ask')
+assert '28.11.2026' not in pay_ask.letter(rows_l, 'ask')
 print('OK')
 
 # срок уже прошёл, ещё не спрашивали — только напоминание, без вопроса

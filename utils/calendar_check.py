@@ -99,21 +99,28 @@ def duplicates(cal_rows, first=8):
 
 
 def stale_letters(cal_rows, statuses, days=5, today=None, first=8):
-    """Письма «в пути»/«ожидает отправки» дольше days дней."""
+    """Письма, которые ещё не дошли, дольше days дней. 16.12: статус — из фактического post_status по треку
+    (J — формула оплаты); ловим любой недоставленный статус («Прибыло в месте вручения», «Покинуло сортировочный
+    центр»…), а не только «в пути»/«ожидает отправки». statuses — {трек: статус} (files/bank/post_status)."""
     today = today or datetime.date.today()
+    st_map = statuses or {}
     out = []
     for i, r in enumerate(cal_rows, 1):
         if i < first:
             continue
         r = list(r) + [''] * 26
-        status = str(r[9]).strip().lower()
-        if not status.startswith(('в пути', 'ожидает отправки')):
+        track = re.sub(r'\D', '', str(r[12]).strip())
+        status = str(st_map.get(track) or r[9] or '').strip()
+        low = status.lower()
+        if not low:
             continue
+        if any(w in low for w in ('вручен', 'получен', 'оплачен', 'не требуется')):
+            continue  # доставлено / не нужно — не зависшее
         try:
             sent = datetime.datetime.strptime(str(r[5]).strip(), '%d.%m.%Y').date()
         except ValueError:
             continue
         age = (today - sent).days
         if age > days:
-            out.append((i, str(r[12]).strip(), status, age))
+            out.append((i, track, low, age))
     return out
