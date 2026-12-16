@@ -25,12 +25,41 @@ def date_short(value):
     return s
 
 
+BAD_ITEM = re.compile(r'(?i)^\W*(?:необходимо|указать|указывать|внимание|поле|см\.?|смотри)\b')
+
+
+def _quoted_purpose(t):
+    """16.12 (ЗСД: «за " НЕОБХОДИМО»): в счёте бывает приписка «В платежном поручении в поле
+    "НАЗНАЧЕНИЕ ПЛАТЕЖА" НЕОБХОДИМО УКАЗЫВАТЬ: "ПОПОЛНЕНИЕ ЛИЦЕВОГО СЧЕТА ..."» — берём то, что в кавычках
+    после такой приписки, а не слово «НЕОБХОДИМО». → строка или ''."""
+    m = re.search(r'(?i)назначени[ея]\s+платежа', t)
+    if not m:
+        return ''
+    tail = t[m.start():m.start() + 500]
+    if not re.search(r'(?i)необходимо|указывать|указать|внимание', tail):
+        return ''
+    quoted = [q.strip(' .,:;') for q in re.findall(r'"([^"\n]{5,200})"', tail)]
+    for q in reversed(quoted):  # обычно последняя кавычка — сам текст назначения
+        if re.search(r'(?i)назначени[ея]\s+платежа', q):
+            continue
+        if BAD_ITEM.match(q):
+            continue
+        return re.sub(r'№\s*:\s*', '№ ', ' '.join(q.split()))
+    return ''
+
+
 def what(text):
-    """Предмет счёта: «Назначение платежа: …» или первая услуга из таблицы счёта."""
+    """Предмет счёта: текст из приписки «…НЕОБХОДИМО УКАЗЫВАТЬ: "…"», иначе «Назначение платежа: …»,
+    иначе первая услуга из таблицы счёта."""
     t = text or ''
+    q = _quoted_purpose(t)
+    if q:
+        return q[:160]
     m = re.search(r'(?i)назначение\s+платежа\s*:?\s*([^\n]{5,200})', t)
     if m:
-        return ' '.join(m.group(1).split())[:160]
+        cand = ' '.join(m.group(1).split()).strip(' "' + "'")
+        if cand and not BAD_ITEM.match(cand):
+            return cand[:160]
     head = HEAD.search(t)
     if not head:  # без таблицы услуг предмет не угадываем (в письме может быть что угодно)
         return ''
@@ -62,13 +91,23 @@ def purpose(rec):
         head = f'Оплата по счёту № {rec["no"]} от {day}'
     else:
         head = f'Оплата: {rec.get("subject") or rec.get("who") or "по счёту"}'
-    item = re.sub(r'(?i)^оплата\s+', '', (rec.get('what') or '').strip()).strip(' .')
+    item = re.sub(r'(?i)^оплата\s+', '', (rec.get('what') or '').strip()).strip(' ."')
+    if item and BAD_ITEM.match(item):  # 16.12: «НЕОБХОДИМО…» — не предмет платежа
+        item = ''
+    if not item:  # запасной вариант — из темы письма («Счет на оплату проезда по ЗСД» → «проезд по ЗСД»)
+        subj = re.sub(r'(?i)^сч[её]т\s+на\s+оплату\s+', '', (rec.get('subject') or '').strip()).strip(' .')
+        if subj and not BAD_ITEM.match(subj) and subj.lower() != (rec.get('who') or '').lower():
+            item = subj
     if item:
+        item = re.sub(r'№\s*:\s*', '№ ', item)  # «№:0836804» → «№ 0836804»
         if re.match(r'(?i)^за\s', item):
             head += ' ' + item[:1].lower() + item[1:]
         else:
-            first = item.split()[0]
-            if len(first) > 3 and first[:1].isupper() and not first.isupper():
-                item = item[:1].lower() + item[1:]
+            if item.isupper():  # «ПОПОЛНЕНИЕ ЛИЦЕВОГО СЧЕТА…» → «пополнение лицевого счета…»
+                item = item.lower()
+            else:
+                first = item.split()[0]
+                if len(first) > 3 and first[:1].isupper() and not first.isupper():
+                    item = item[:1].lower() + item[1:]
             head += f' за {item}'
     return head + (f'. В т.ч. НДС {rec["nds"]} руб.' if rec.get('nds') else '. Без НДС')
