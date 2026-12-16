@@ -21,7 +21,6 @@ async def eto(query: CallbackQuery, db: AsyncSession):
         await getattr(query, 'message', query).answer('Сначала откройте смену', reply_markup=markup)
         return
     cars = await get_all_car(db)
-    cars = await get_all_car(db)
     markup = InlineKeyboardMarkup(resize_keyboard=True, row_width=2)
     for car in cars:
         markup.add(InlineKeyboardButton(text=car.number, callback_data=f"careto_{car.id}"))
@@ -32,8 +31,13 @@ async def eto_step_1(query: CallbackQuery, db: AsyncSession, state: FSMContext):
     car_id = query.data.split('_')
     car_id = int(car_id[1])
     car = await get_car_by_id(db, car_id)
-    if car.eto:
-        markup = await choose_menu(query.from_user.id, db)
+    uid = query.from_user.id
+    # 16.12 (аудит): «уже пройдено» — по водителю (eto_today) и машине, на которой он проходил (last_car), а не по
+    # car.eto: после провала можно пройти заново, а ЕТО другого водителя на этой машине не блокирует своё
+    from utils import eto_today, bank_store
+    last = (bank_store.load('last_car') or {}).get(str(uid))
+    if eto_today.state(uid) is True and (not last or last == car.number):
+        markup = await choose_menu(uid, db)
         await query.message.answer('\u041d\u0430 \u044d\u0442\u043e\u043c \u0430\u0432\u0442\u043e\u043c\u043e\u0431\u0438\u043b\u0435 \u0443\u0436\u0435 \u043f\u0440\u043e\u0439\u0434\u0435\u043d\u043e \u0415\u0422\u041e \u0441\u0435\u0433\u043e\u0434\u043d\u044f', reply_markup=markup)
         return
     async with state.proxy() as data:

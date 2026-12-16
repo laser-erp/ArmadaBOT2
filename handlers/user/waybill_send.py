@@ -44,6 +44,30 @@ async def for_shift(message, uid, name):
         logging.exception('Путевой лист')
 
 
+async def existing(message, uid):
+    """16.12 (аудит): повторная кнопка «Открыть смену» — показать уже выписанный лист смены, новый номер не брать."""
+    try:
+        from utils.waybill import day
+        got = day(uid)
+        if not got:
+            return False
+        no, pdf = got
+        try:  # чтобы кнопка «Прислать путевой лист» нашла файл в архиве
+            os.makedirs(os.path.join('files', 'waybills'), exist_ok=True)
+            with open(_path(no), 'wb') as f:
+                f.write(pdf)
+        except OSError:
+            pass
+        ok = await doc_send.send_document(message.bot, message.chat.id, pdf, f'Путевой лист {no}.pdf',
+                                          f'🧾 Путевой лист № {no} — уже выписан при открытии смены.')
+        if not ok:
+            await message.answer(f'Путевой лист № {no} ' + RETRY, reply_markup=_btn(no))
+        return ok
+    except Exception:
+        logging.exception('Путевой лист: показать открытый')
+        return False
+
+
 async def close(message, mileage):
     """Закрытие смены: текст «что вписать» с кнопкой, затем PDF с повтором."""
     try:

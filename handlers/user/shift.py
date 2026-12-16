@@ -1,3 +1,5 @@
+import datetime
+
 from aiogram import Dispatcher, Bot
 from aiogram.dispatcher import FSMContext
 from aiogram.types import Message, CallbackQuery
@@ -24,54 +26,80 @@ async def waybill_close(message, mileage):
 
 
 async def open_shift(query: CallbackQuery, state: FSMContext, db: AsyncSession, bot: Bot):
-    await update_status(db, query.from_user.id, True)
-    rider = await get_rider_by_user_id(db, query.from_user.id)
-    name = rider.username if rider else ''
-    markup = await choose_menu(query.from_user.id, db)
-    for admin in config.admin:  # 8.12: сначала уведомления (самому себе — не нужно), чтобы меню осталось последним
-        if admin != query.from_user.id:
-            await bot.send_message(admin, f'Открыл смену {name}')
-    await waybill_for(query.message, query.from_user.id, name)  # 2.12: путевой лист — до медика и выпуска на линию
+    """Открыть смену: путевой лист — один раз. 16.12 (аудит): повторная старая кнопка не плодит листы
+    (показываем текущее меню и уже выписанный лист), не-водитель смену не откроет."""
+    uid = query.from_user.id
+    rider = await get_rider_by_user_id(db, uid)
+    if not rider:  # не-водитель (нет карточки в riders) — смену не открывает
+        markup = await choose_menu(uid, db)
+        await query.message.answer('Вы не зарегистрированы как водитель — открыть смену нельзя.', reply_markup=markup)
+        return
+    name = rider.username or ''
+    if rider.status:  # смена уже открыта (старая кнопка) — новый путевой лист не выписываем
+        markup = await choose_menu(uid, db)
+        from handlers.user import waybill_send
+        await waybill_send.existing(query.message, uid)  # текущий лист смены (тот же номер)
+        await query.message.answer('Смена уже открыта.', reply_markup=markup)  # меню — последним
+        return
+    await update_status(db, uid, True)
+    markup = await choose_menu(uid, db)
+    from utils.service import notify_async
+    # 8.12: сначала уведомления (самому себе — не нужно), чтобы меню осталось последним
+    await notify_async(bot, config.admin, f'Открыл смену {name}', skip=(uid,))
+    await waybill_for(query.message, uid, name)  # 2.12: путевой лист — до медика и выпуска на линию
     # Евгений 18.11: при открытии смены — приветствие и предложение пройти ЕТО; 8.12 («что, снова меню нажимать?»):
     # приветствие с меню — последним сообщением, под путевым листом
     await query.message.answer(f'Смена открыта. Здравствуйте, {name}!\n\n'
                                'Перед выездом пройдите ЕТО — нажмите «🛠️ ЕТО».', reply_markup=markup)
 
 async def ask_close_shift(query: CallbackQuery, state: FSMContext, db: AsyncSession):
+    # 16.12 (аудит): старая кнопка «Закрыть смену» при активном заказе — не предлагаем закрытие
+    if await trip_status.busy(db, query.from_user.id):
+        await query.message.answer('Идёт заказ — сначала закройте его, потом смену.',
+                                   reply_markup=await choose_menu(query.from_user.id, db))
+        return
     await query.message.answer('\u0412\u044b \u0443\u0432\u0435\u0440\u0435\u043d\u044b \u0447\u0442\u043e \u0445\u043e\u0442\u0438\u0442\u0435 \u0437\u0430\u043a\u0440\u044b\u0442\u044c \u0441\u043c\u0435\u043d\u0443?', reply_markup=close_shift_yes_or_no())
 
 
 async def res_close_shift(message: Message, state: FSMContext, db: AsyncSession, bot: Bot):
+    uid = message.from_user.id
+    if await trip_status.busy(db, uid):  # 16.12: активный заказ в БД — смену не закрываем
+        await state.finish()
+        await message.answer('Идёт заказ — сначала закройте его, потом смену.',
+                             reply_markup=await choose_menu(uid, db))
+        return
+    tracks = await get_all_tracks_by_user_id(db, uid)
     # 19.11: проверка одометра — меньше прошлого или +1500 км → переспросить
     from utils.odometer import checked, today_prev  # 30.11: по машине сегодняшнего ЕТО
-    mileage = await checked(message, state, today_prev(message.chat.id, await get_all_tracks_by_user_id(db, message.chat.id)))
+    mileage = await checked(message, state, today_prev(uid, tracks))
     if mileage is None:
         return
 
-    await update_status(db, message.chat.id, False)
-    trip_status.reset(message.from_user.id)
-    tracks = await get_all_tracks_by_user_id(db, message.chat.id)
-    tracks_id = [i.id for i in tracks]
-    tracks_id, tracks = zip(*[(b, a) for b, a in sorted(zip(tracks_id, tracks))])
-    for track in reversed(tracks):
-        if track.user_id == message.from_user.id:
-            track_id = track.id
-            mileage_last = track.mileage
-        break
-
-    zero_mileage = mileage - int(mileage_last)
+    # 16.12 (аудит): только сегодняшний заказ водителя — вчерашний последний заказ не трогаем (его L/AE целы);
+    # заказов сегодня нет — закрываем смену без записи пробега в заказ (раньше zip(*[]) падал после закрытия смены)
+    today = datetime.datetime.now().strftime('%d.%m.%Y')
+    mine = [t for t in tracks if t.user_id == uid and (t.time == today or t.status == 'active')]
+    track = max(mine, key=lambda t: t.id) if mine else None
+    track_id = track.id if track else None
     from utils.busy import busy, run
-    async with busy(message, 'Закрываю смену и считаю топливо…'):
-        await run(write_zero_mileage, str(track_id), zero_mileage)
     from gs.gs import write_order_cells
     from gs.row_fill import safe
-    await run(safe, write_order_cells, track_id, {'AE': mileage})  # 19.11: одометр возврата на стоянку
-    await waybill_close(message, mileage)  # 2.12: путевой лист — выпуск и возвращение, что вписать
-    from handlers.user.refuel_full import save_refuel
-    await save_refuel(message, state, db, track_id, mileage)  # 19.11: заправка при закрытии смены → «Заправки»
-    # 19.11: остаток топлива по норме — показать водителю и спросить факт по датчику
     from gs.fuel_balance import expected_fuel
-    calc = await run(safe, expected_fuel, track_id, mileage)
+    if track is not None:
+        zero_mileage = mileage - int(track.mileage)
+        async with busy(message, 'Закрываю смену и считаю топливо…'):
+            await run(safe, write_zero_mileage, str(track_id), zero_mileage)
+        await run(safe, write_order_cells, track_id, {'AE': mileage})  # 19.11: одометр возврата на стоянку
+    # 16.12: сначала данные и путевой лист, потом статус смены (не оставляем полусостояние при сбое)
+    await waybill_close(message, mileage)  # 2.12: путевой лист — выпуск и возвращение, что вписать
+    calc = None
+    if track is not None:
+        from handlers.user.refuel_full import save_refuel
+        await save_refuel(message, state, db, track_id, mileage)  # 19.11: заправка при закрытии смены → «Заправки»
+        # 19.11: остаток топлива по норме — показать водителю и спросить факт по датчику
+        calc = await run(safe, expected_fuel, track_id, mileage)
+    await update_status(db, uid, False)
+    trip_status.reset(uid)
     if calc:
         async with state.proxy() as data:
             data['fuel'] = calc
@@ -88,11 +116,14 @@ async def res_close_shift(message: Message, state: FSMContext, db: AsyncSession,
 
 
 async def finish_close_shift(message, state, db, bot, fact_text):
-    markup = await choose_menu(message.chat.id, db)
+    # chat.id — и для текста, и для кнопки «топливо по датчику» (tank_level передаёт query.message: from_user — бот)
+    uid = message.chat.id
+    markup = await choose_menu(uid, db)
     await message.answer('Смена закрыта. Спасибо за работу, хорошего отдыха!', reply_markup=markup)
-    rider = await get_rider_by_user_id(db, message.chat.id)  # chat.id — и для нажатия кнопки
-    for admin in config.admin:
-        await bot.send_message(admin, f'Закрыл смену {rider.username}' + (f'\n{fact_text}' if fact_text else ''))
+    rider = await get_rider_by_user_id(db, uid)
+    from utils.service import notify_async
+    await notify_async(bot, config.admin,
+                       f'Закрыл смену {rider.username if rider else uid}' + (f'\n{fact_text}' if fact_text else ''))
     await state.finish()
     from gs.day_total import add_today  # 24.11 (Евгений): итог дня строкой под последним заказом
     from gs.row_fill import safe
@@ -168,11 +199,18 @@ async def _apply_fact(message, state, db, bot, liters):
     await finish_close_shift(message, state, db, bot, text)
 
 
-async def smena_cmd(message: Message, state: FSMContext):
-    """3.12 (Евгений: вчерашняя смена не закрыта, нечаянно нажал «Выехал» — кнопки «Закрыть смену» нет) — /smena."""
+async def smena_cmd(message: Message, state: FSMContext, db: AsyncSession):
+    """3.12 (Евгений: вчерашняя смена не закрыта, нечаянно нажал «Выехал» — кнопки «Закрыть смену» нет) — /smena.
+    16.12 (аудит): при активном заказе в БД (и шагах выгрузки) смену не закрываем."""
     await state.reset_state(with_data=False)
-    if trip_status.busy(message.from_user.id):  # 15.12: и шаги выгрузки — заказ ещё идёт
-        await message.answer('Идёт заказ — сначала закройте его, потом смену.')
+    uid = message.from_user.id
+    if await trip_status.busy(db, uid):  # 15.12: и шаги выгрузки — заказ ещё идёт; 16.12: и активный заказ в БД
+        await message.answer('Идёт заказ — сначала закройте его, потом смену.',
+                             reply_markup=await choose_menu(uid, db))
+        return
+    rider = await get_rider_by_user_id(db, uid)
+    if not rider or not rider.status:
+        await message.answer('Смена уже закрыта.', reply_markup=await choose_menu(uid, db))
         return
     await message.answer('Закрыть смену? Пробег до стоянки запишется в последний заказ.', reply_markup=close_shift_yes_or_no())
 

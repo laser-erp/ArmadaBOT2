@@ -94,11 +94,14 @@ async def order_info(query: CallbackQuery, db: AsyncSession):
 
 async def loaded(query: CallbackQuery, db: AsyncSession):
     from utils.db_query import get_rider_by_user_id
-    from utils.service import choose_menu
+    from utils.service import choose_menu, notify_async
     from utils import unload_facts as uf, unload_text as ut
     uid = query.from_user.id
     track = await _track(db, uid)
-    if track and uf.started(track.id):  # 15.12: шаги выгрузки уже идут — не начинаем заново, подсказываем следующий
+    if not track:  # 16.12 (аудит): без активного заказа — не ставим «loaded» и не шлём админам «едет на выгрузку: —»
+        await query.message.answer('Открытого заказа нет.', reply_markup=await choose_menu(uid, db))
+        return
+    if uf.started(track.id) or trip_status.in_unload(uid):  # 15.12: шаги выгрузки уже идут — не начинаем заново
         await query.message.answer(ut.repeat_text('loaded', uf.next_step(track.id)),
                                    reply_markup=await choose_menu(uid, db))
         return
@@ -109,15 +112,12 @@ async def loaded(query: CallbackQuery, db: AsyncSession):
     from handlers.user.no_docs import BTN  # 2.12: на погрузке документы не дали — фото и письмо заказчику
     markup.inline_keyboard.insert(0, [BTN])
     await query.message.answer(unload_text(fields, track.track if track else ''), reply_markup=markup)
-    if was_loaded:
+    if was_loaded:  # 16.12: старая кнопка «Загрузился» статус не откатывает и админов не дублирует
         return
     rider = await get_rider_by_user_id(db, uid)
     name = rider.username if rider else 'Водитель'
-    for admin in config.admin:
-        try:
-            await query.bot.send_message(admin, f'📦 {name} загрузился, едет на выгрузку: {fields.get("unload") or "—"}')
-        except Exception:
-            pass
+    await notify_async(query.bot, config.admin,
+                       f'📦 {name} загрузился, едет на выгрузку: {fields.get("unload") or track.track or "—"}')
 
 
 def register_loaded(dp: Dispatcher):

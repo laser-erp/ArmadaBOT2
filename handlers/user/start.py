@@ -9,8 +9,9 @@ import config
 from utils import trip_status
 
 
-async def _user_start_handler(message: Message, state: FSMContext, db: AsyncSession):
-    markup = await choose_menu(message.from_user.id, db)
+async def _user_start_handler(message: Message, state: FSMContext, db: AsyncSession, uid=None):
+    uid = uid if uid is not None else message.from_user.id
+    markup = await choose_menu(uid, db)
     await message.answer_photo(open('photo/logo_welcome.png', 'rb'),
                                caption='<b>\u0414\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c \u0432 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0443 "\u0410\u0440\u043c\u0430\u0434\u0430"!</b>', parse_mode='HTML',
                                reply_markup=markup)
@@ -22,59 +23,83 @@ async def user_start(message: Message, state: FSMContext, db: AsyncSession):
 
 
 async def back_menu_callback(query: CallbackQuery, state: FSMContext, db: AsyncSession):
+    # 16.12 (аудит): у query.message.from_user — бот (в MAX id=0), поэтому меню строим по query.from_user.id
     await state.finish()
-    await _user_start_handler(query.message, state, db)
+    await _user_start_handler(query.message, state, db, query.from_user.id)
 
 
 async def eto_ok(query, db):
-    """3.12 (Евгений: «если ЕТО не пройдено сегодня, то выехать нельзя») — нажал старую кнопку «Выехал» без ЕТО."""
-    from utils.eto_today import state
+    """3.12 (Евгений: «если ЕТО не пройдено сегодня, то выехать нельзя») — нажал старую кнопку «Выехал» без ЕТО.
+    16.12 (аудит): ЕТО — по водителю (eto_today), а не по любой машине парка."""
+    from utils.eto_today import driver, state
     from utils.db_query import get_all_car
-    ok = state(query.from_user.id)
+    raw = state(query.from_user.id)  # был ли сегодня провал (для текста «найдена неисправность»)
+    st = driver(query.from_user.id)  # 16.12: по водителю; None — записей eto_today ещё нет (миграция)
+    ok = st
     if ok is None:  # записей ещё нет (ЕТО до обновления) — по отметке машины, она обнуляется ночью
         ok = any(c.eto for c in await get_all_car(db))
     if ok:
         return True
     from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
     m = InlineKeyboardMarkup().add(InlineKeyboardButton(text='🛠️ ЕТО', callback_data='eto'))
-    await query.message.answer('⛔ Выезжать нельзя: сегодня ЕТО не пройдено' + (' (найдена неисправность)' if ok is False else '')
+    await query.message.answer('⛔ Выезжать нельзя: сегодня ЕТО не пройдено' + (' (найдена неисправность)' if raw is False else '')
                                + '. Сначала пройдите ЕТО.', reply_markup=m)
     return False
 
 
 async def departed(query: CallbackQuery, state: FSMContext, db: AsyncSession):
-    rider = await get_rider_by_user_id(db, query.from_user.id)
+    from utils.db_query import get_all_tracks_by_user_id
+    from utils import unload_facts as uf, unload_text as ut
+    uid = query.from_user.id
+    rider = await get_rider_by_user_id(db, uid)
     name = rider.username if rider else "Водитель"
+    if not rider or not rider.status:  # 16.12: без открытой смены «Выехал» не отмечаем
+        markup = await choose_menu(uid, db)
+        await query.message.answer('Сначала откройте смену', reply_markup=markup)
+        return
     if not await eto_ok(query, db):
         return
-    trip_status.set_departed(query.from_user.id)
+    active = [t for t in await get_all_tracks_by_user_id(db, uid) if t.status == 'active']
+    st = trip_status.get(uid)
+    if active:  # 16.12: заказ уже создан (загрузился / шаги выгрузки) — «Выехал» не откатывает статус
+        track = max(active, key=lambda t: t.id)
+        loaded = st == 'loaded' or st in trip_status.UNLOAD or uf.started(track.id)
+        await query.message.answer(f'Заказ №{track.id} уже идёт. ' + ut.next_hint(uf.next_step(track.id) if loaded else 'loaded'),
+                                   reply_markup=await choose_menu(uid, db))
+        return
+    was_departed = st == 'departed'
+    trip_status.set_departed(uid)
     import datetime  # 2.12: время выпуска на линию — в путевой лист смены (первый «Выехал» за день)
     from utils.waybill import note
-    note(query.from_user.id, out_time=datetime.datetime.now().strftime('%d.%m.%Y %H:%M'))
+    note(uid, out_time=datetime.datetime.now().strftime('%d.%m.%Y %H:%M'))  # note пишет только пустое
     from handlers.user.zayavka_link import departed_info
-    order, tail = departed_info(query.from_user.id)  # 25.11: водителю — заказ, на который едет
+    order, tail = departed_info(uid)  # 25.11: водителю — заказ, на который едет
     if not order:  # 1.12 (Евгений: «как водителю посмотреть, куда ему ехать?») — заявки в боте нет: сказать обоим
         order = '📋 Заявки на этот рейс в боте нет — адрес и время уточните у диспетчера.'
         tail = tail or ' — ⚠️ заявка водителю не отправлена (в карточке заявки нажмите на водителя)'
-    for admin in config.admin:
-        await query.bot.send_message(admin, f'🚛 {name} едет на загрузку{tail}')
-    markup = await choose_menu(query.from_user.id, db)
+    if not was_departed:  # 16.12: повторный «Выехал» не дублирует уведомление админам
+        from utils.service import notify_async
+        await notify_async(query.bot, config.admin, f'🚛 {name} едет на загрузку{tail}')
+    markup = await choose_menu(uid, db)
     text = 'Хорошей дороги! ' + (order + '\n\n' if order else '') + 'Когда приедете на погрузку — нажмите «На загрузке».'
     await query.message.answer(text, reply_markup=markup)
 
 
 async def loading(query: CallbackQuery, state: FSMContext, db: AsyncSession):
-    """«На загрузке» → статус админам → сразу новый заказ: одометр на погрузке, маршрут (Евгений 18.11).
+    """«На загрузке» → сразу новый заказ: одометр на погрузке, маршрут (Евгений 18.11).
     11.12: если заказ уже идёт или бот уже ждёт одометр — заново не начинаем (водитель жал кнопку из старого
-    сообщения и застревал: казалось, что кнопка не работает)."""
+    сообщения и застревал: казалось, что кнопка не работает).
+    16.12 (аудит): сначала проверяем смену и ЕТО/машину (create_order), и только потом — статус «на загрузке»,
+    время прибытия и вопрос о времени; уведомление админам «на загрузке» шлёт order_save после создания заказа."""
     from utils.db_query import get_all_tracks_by_user_id
-    active = [t for t in await get_all_tracks_by_user_id(db, query.from_user.id) if t.status == 'active']
+    uid = query.from_user.id
+    active = [t for t in await get_all_tracks_by_user_id(db, uid) if t.status == 'active']
     if active:  # 11.12: второй заказ не создаём — сразу показываем, что делать дальше
         from utils import unload_facts as uf, unload_text as ut  # 15.12: подсказка — какой шаг сейчас
         step = uf.next_step(active[0].id)
-        st = getattr(trip_status, 'get', lambda uid: None)(query.from_user.id)
+        st = getattr(trip_status, 'get', lambda uid: None)(uid)
         loaded = st == 'loaded' or st in getattr(trip_status, 'UNLOAD', ()) or uf.started(active[0].id)
-        markup = await choose_menu(query.from_user.id, db)
+        markup = await choose_menu(uid, db)
         await query.message.answer(f'Заказ №{active[0].id} уже создан. {ut.next_hint("loaded" if not loaded else step)}',
                                    reply_markup=markup)
         return
@@ -88,29 +113,26 @@ async def loading(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     # есть заявка → берём маршрут из неё и создаём заказ; нет — просто напоминаем ввести маршрут.
     if st == 'mileage_to_track' and data.get('mileage') and data.get('count'):
         from handlers.user.zayavka_link import current_for
-        zv, route = current_for(query.from_user.id)
+        zv, route = current_for(uid)
         if zv:
             async with state.proxy() as d:
                 d['order_zv'] = zv
             await query.message.answer(f'Рейс №{data["count"]} за сегодня. Маршрут из заявки: {route}')
             from handlers.user.order_save import save_order
-            await save_order(query.message, state, db, route)
+            await save_order(query.message, state, db, route, user_id=uid)
             return
         await query.message.answer(f'Рейс №{data["count"]} за сегодня. Введите маршрут (например: '
                                    f'Юнтолово, Автобусная 5 — Металлострой, 5к48)')
         return
     from handlers.user.new_order import create_order
-    rider = await get_rider_by_user_id(db, query.from_user.id)
-    name = rider.username if rider else "Водитель"
-    trip_status.set_loading(query.from_user.id)
-    for admin in config.admin:
-        await query.bot.send_message(admin, f'🚚 {name} на загрузке')
+    if not await create_order(query, db, state):  # смена не открыта / ЕТО не пройдено — статус и время не трогаем
+        return
+    trip_status.set_loading(uid)
     from utils import trip_times  # 7.12: время прибытия — для почасовой ставки, водитель подтверждает
     from handlers.user.trip_time import ask as ask_time
-    ref = trip_times.arrive(query.from_user.id)  # фактическая отметка; расчёт — от времени в заявке, если оно есть
-    if not trip_times.planned(None, query.from_user.id):
+    ref = trip_times.arrive(uid)  # фактическая отметка; расчёт — от времени в заявке, если оно есть
+    if not trip_times.planned(None, uid):
         await ask_time(query.message, ref, 'arrive')
-    await create_order(query, db, state)
 
 async def help(query: CallbackQuery, db: AsyncSession):
     markup = await choose_menu(query.from_user.id, db)

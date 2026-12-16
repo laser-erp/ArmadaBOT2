@@ -157,16 +157,22 @@ def close_shift_yes_or_no():
     return markup
 
 
-def ask_document():
+def ask_document(track_id=None):
+    """16.12: кнопки помнят свой заказ (track_id в callback), чтобы старая «Без фото» не закрыла другой заказ."""
     markup = InlineKeyboardMarkup(resize_keyboard=True, row_width=6)
+    yes = f"document_yes_{track_id}" if track_id is not None else "document_yes"
+    no = f"document_no_{track_id}" if track_id is not None else "document_no"
     # 2.12 (Евгений: «тут нужно вопрос задавать» — на «прикрепите или отправьте без файла?» было «Да/Нет»)
-    markup.add(InlineKeyboardButton(text='📷 Прикрепить фото документов', callback_data="document_yes"))
-    markup.add(InlineKeyboardButton(text='Без фото', callback_data="document_no"))
+    markup.add(InlineKeyboardButton(text='📷 Прикрепить фото документов', callback_data=yes))
+    markup.add(InlineKeyboardButton(text='Без фото', callback_data=no))
     return markup
 
 
-def close_order():
+def close_order(track_id=None):
+    """16.12: кнопки помнят свой заказ (track_id в callback) — старая «Завершить заказ» не угадывает заказ."""
     markup = InlineKeyboardMarkup(resize_keyboard=True, row_width=6)
-    markup.add(InlineKeyboardButton(text='\u0417\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044c \u0437\u0430\u043a\u0430\u0437', callback_data="end_order"))
-    markup.add(InlineKeyboardButton(text='\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c', callback_data="download"))
+    end = f"end_order_{track_id}" if track_id is not None else "end_order"
+    down = f"download_{track_id}" if track_id is not None else "download"
+    markup.add(InlineKeyboardButton(text='\u0417\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044c \u0437\u0430\u043a\u0430\u0437', callback_data=end))
+    markup.add(InlineKeyboardButton(text='\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c', callback_data=down))
     return markup

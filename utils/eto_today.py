@@ -17,3 +17,21 @@ def state(uid, day=None):
     if rec.get('date') != (day or datetime.date.today()).isoformat():
         return None
     return bool(rec.get('passed'))
+
+
+def records(day=None):
+    """Есть ли за день хоть одна запись eto_day: если записей ещё нет — миграция, можно смотреть car.eto."""
+    d = (day or datetime.date.today()).isoformat()
+    return any((r or {}).get('date') == d for r in (bank_store.load('eto_day') or {}).values())
+
+
+def driver(uid, day=None):
+    """ЕТО водителя за сегодня (16.12, аудит 1.1): True — пройдено; False — не пройдено (провал или записи за
+    сегодня уже есть, а у этого водителя нет — по чужой машине не выезжаем); None — записей eto_today ещё нет
+    (миграция: тогда можно смотреть отметку машины car.eto)."""
+    st = state(uid, day)
+    if st is not None:
+        return st
+    if records(day):
+        return False
+    return None

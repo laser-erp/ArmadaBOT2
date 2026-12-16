@@ -66,8 +66,5 @@ async def check(message: Message, state: FSMContext, text, car):
             f'утром {_fmt(liters)} л: {"+" if diff > 0 else ""}{_fmt(diff)} л')
     async with state.proxy() as data:
         data['eto_note'] = note
-    try:
-        for a in config.admin:
-            await message.bot.send_message(a, f'⛽ ЕТО {car}: {note}.')
-    except Exception:
-        logging.exception('ЕТО: расхождение топлива — админам')
+    from utils.service import notify_async  # 16.12: ошибка одному админу не мешает остальным
+    await notify_async(message.bot, config.admin, f'⛽ ЕТО {car}: {note}.')
