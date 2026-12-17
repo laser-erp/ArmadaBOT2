@@ -1,5 +1,6 @@
 """Отметки карточки заказа: «✅ счёт и акт по ЭДО», «✅ ЭТрН оформлена/подписана» (11.12).
 Вынесено из order_card.py (файл был 205 строк). Хранение — utils/order_marks."""
+from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery
 
 import config
@@ -17,19 +18,16 @@ def mark(tid, what):
     return order_marks.set_(tid, what)
 
 
-async def mark_btn(query: CallbackQuery):
+async def mark_btn(query: CallbackQuery, state: FSMContext):
     """Нажали «✅ …» — поставить дату, убрать кнопки, ответить."""
     code, tid = (query.data or '').split('_', 1)
     what = {'oed': 'edo', 'oet': 'etrn', 'oeo': 'etrn_ok'}.get(code, '')  # oet — старые сообщения
     if not what:
         return
-    if what == 'edo':  # 16.12: одна отметка ЭДО — карточка + канал + календарь (F/G/M/O) + docs
-        try:
-            from utils import edo_mark
-            res = edo_mark.mark(tid=tid)
-            day = (res or {}).get('date') or order_marks.get(tid, 'edo')
-        except Exception:
-            day = order_marks.set_(tid, what)
+    if what == 'edo':  # 17.12: сначала спросить дату отправки — «сегодня» по умолчанию
+        from handlers.admin import edo_date
+        await edo_date.ask(query, state, tid=tid, title=f'Заказ №{tid}')
+        return
     else:
         day = order_marks.set_(tid, what)
         if what == 'etrn_ok':

@@ -7,6 +7,7 @@ from handlers.admin.plan_view import register_plan_view  # 10.12: 📊 бюдж�
 from handlers.admin.bill_list import register_bill_list  # 11.12: 🧾 /scheta — счета поставщиков с кнопками
 from handlers.admin.zayavka_link_cmd import register_zayavka_link  # 11.12: 📎 заявка → к заказу
 from handlers.admin.order_marks_ui import register_order_card_marks  # 11.12: ✅ ЭДО и ЭТрН в карточке заказа
+from handlers.admin.edo_date import register_edo_date  # 17.12: дата отправки при отметке ЭДО
 from handlers.admin.etrn_remind import register_etrn_remind  # 11.12: напоминание про неподписанную ЭТрН
 from handlers.admin.model_view import register_model_view  # 11.12: /model — финансовая модель (этап C)
 from handlers.admin.day_view import register_day_view  # 12.12: /den — итог дня (выручка, км, ₽/км)
@@ -104,6 +105,7 @@ def register_admin(dp: Dispatcher):
     register_bill_list(dp)  # 11.12: /scheta — неоплаченные счета поставщиков заново, с кнопками
     register_zayavka_link(dp)  # 11.12: 📎 привязать заявку к заказу (печать пакетом берёт главную)
     register_order_card_marks(dp)  # 11.12: ✅ «счёт и акт по ЭДО», «ЭТрН оформлена/подписана»
+    register_edo_date(dp)  # 17.12: после «Отправил по ЭДО» — выбрать дату отправки
     register_etrn_remind(dp)  # 11.12: «⏳ Ещё ждём» — отложить напоминание про ЭТрН
     register_model_view(dp)  # 11.12: /model — рейсы, км, ставка → прибыль и безубыточность
     register_day_view(dp)  # 12.12: /den — итог дня и норма ₽ за км

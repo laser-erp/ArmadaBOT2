@@ -111,7 +111,7 @@ async def screen(message, key, state):
     if 'd' not in gr:
         head += '\nФайлов от водителя по этому заказу нет.'
     kb = keyboard(key, gr, [])
-    kb.row(_btn('📨 Отправил по ЭДО — сегодня', f'bke_{key}'),  # 16.12: по ЭДО — одной кнопкой
+    kb.row(_btn('📨 Отправил по ЭДО', f'bke_{key}'),  # 17.12: дата отправки — из вопроса
            _btn('✅ Уже отправил сам — отметить дату', f'bkp_k_{key}'))  # 16.12: без отправки ботом
     await message.answer(head, reply_markup=kb)
 
