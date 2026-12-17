@@ -84,8 +84,16 @@ def build(to, subject, body, files, reply_to_id='', parts=None, sign=None, box='
     return m
 
 
-def send(to, subject, body, files, reply_to_id='', parts=None, sign=None, box='buh'):
-    """files: [(имя.pdf, байты)]. 465 (SSL), не вышло — 587 (STARTTLS)."""
+class CustomerEmailDisabled(RuntimeError):
+    """Письма заказчику отключены в карточке контрагента АРМАДЫ (17.12)."""
+
+
+def send(to, subject, body, files, reply_to_id='', parts=None, sign=None, box='buh', kind='manual'):
+    """files: [(имя.pdf, байты)]. 465 (SSL), не вышло — 587 (STARTTLS).
+    kind — тип письма заказчику (ask/notice/remind/arrive/fail/manual) для галочек «Письма заказчику» в АРМАДЕ."""
+    from utils import armada_email  # 17.12: галочки «письма заказчику» в карточке контрагента АРМАДЫ
+    if armada_email.blocked(to, kind):
+        raise CustomerEmailDisabled('Письма заказчику отключены в АРМАДЕ (карточка контрагента)')
     host, user, password = settings(box)
     m = build(to, subject, body, files, reply_to_id, parts, sign, box)
     ctx = ssl.create_default_context()

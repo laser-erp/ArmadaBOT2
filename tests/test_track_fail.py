@@ -29,7 +29,7 @@ order_docs.options = lambda tid: [{'to': 'a@x.ru', 'why': 'недавно пис
 sent = []
 import utils  # noqa: E402
 mailer = types.ModuleType('utils.mailer')
-mailer.send = lambda *a: sent.append(a)
+mailer.send = lambda *a, **k: sent.append(a)
 sys.modules['utils.mailer'] = mailer
 utils.mailer = mailer
 assert tf.send('22', '80204028171025') is None and sent == []

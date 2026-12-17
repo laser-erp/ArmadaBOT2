@@ -48,7 +48,8 @@ def send(tid, track):
         f'Заказное письмо с документами — {company.get("name")}'
     intro, items, outro, text = body(track, _index(track))
     sign = mail_sign.info_text() if box == 'info' else mail_sign.text()
-    mailer.send(o['to'], subject, text + '\n\n--\n' + sign, [], o.get('message_id', ''), (intro, items, outro), sign, box)
+    mailer.send(o['to'], subject, text + '\n\n--\n' + sign, [], o.get('message_id', ''), (intro, items, outro), sign, box,
+                kind='fail')
     try:
         from gs import pay_calendar
         pay_calendar.mark_scans(int(tid), f'{datetime.date.today():%d.%m.%Y} неудачная попытка вручения → письмо {o["to"]}')
@@ -60,9 +61,15 @@ def send(tid, track):
 async def notify(bot, admins, row, who, track, status):
     from handlers.admin.receipt_send import _row_info
     from utils import bank_store
+    from utils.mailer import CustomerEmailDisabled
+    disabled = False
     try:
         _, tid = await run(_row_info, row)
         to = await run(send, tid, track) if tid else None
+    except CustomerEmailDisabled:
+        logging.info('Неудачная попытка: письмо заказчику (трек %s) отключено в АРМАДЕ', track)
+        disabled, to, tid = True, None, None
+        text = f'📮 {who}: «{status}» (трек {track}). Письма заказчику отключены в АРМАДЕ — не отправлял.'
     except Exception:
         logging.exception('Неудачная попытка: письмо заказчику (трек %s)', track)
         to, tid = None, None
@@ -73,7 +80,7 @@ async def notify(bot, admins, row, who, track, status):
         else:
             text = f'📮 {who}: «{status}» (трек {track}). Почты заказчика не знаю — сообщите ему сами (письмо ждёт в отделении).'
     failed = bank_store.load('track_fail')
-    failed[track] = f'sent:{to}' if to else 'no_address'
+    failed[track] = f'sent:{to}' if to else ('disabled' if disabled else 'no_address')
     bank_store.save('track_fail', failed)
     for a in admins:
         await bot.send_message(a, text)

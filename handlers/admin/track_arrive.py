@@ -99,7 +99,8 @@ def send(tid, track):
     intro, items, outro, text = body(track, index)
     sign = mail_sign.info_text() if box == 'info' else mail_sign.text()
     subject = _subject(o, f'Письмо с документами ждёт в отделении — {company.get("name")}')
-    mailer.send(o['to'], subject, text + '\n\n--\n' + sign, [], o.get('message_id', ''), (intro, items, outro), sign, box)
+    mailer.send(o['to'], subject, text + '\n\n--\n' + sign, [], o.get('message_id', ''), (intro, items, outro), sign, box,
+                kind='arrive')
     _mark([tid], track, o['to'], index)
     return o['to']
 
@@ -123,7 +124,8 @@ def send_many(pairs):
     intro, items, outro, text = body_many([(label, track) for _, track, label in pairs], index)
     sign = mail_sign.info_text() if box == 'info' else mail_sign.text()
     subject = _subject(o, f'Письма с документами ждут в отделении — {company.get("name")}')
-    mailer.send(o['to'], subject, text + '\n\n--\n' + sign, [], o.get('message_id', ''), (intro, items, outro), sign, box)
+    mailer.send(o['to'], subject, text + '\n\n--\n' + sign, [], o.get('message_id', ''), (intro, items, outro), sign, box,
+                kind='arrive')
     for tid, track, _ in pairs:
         _mark([tid], track, o['to'], index)
     return o['to'], index
@@ -132,9 +134,15 @@ def send_many(pairs):
 async def notify(bot, admins, row, who, track, status):
     from handlers.admin.receipt_send import _row_info
     from utils import bank_store
+    from utils.mailer import CustomerEmailDisabled
+    disabled = False
     try:
         _, tid = await run(_row_info, row)
         to = await run(send, tid, track) if tid else None
+    except CustomerEmailDisabled:
+        logging.info('Письмо в отделении: письмо заказчику (трек %s) отключено в АРМАДЕ', track)
+        disabled, to, tid = True, None, None
+        text = f'📮 {who}: «{status}» (трек {track}). Письма заказчику отключены в АРМАДЕ — не отправлял.'
     except Exception:
         logging.exception('Письмо в отделении: письмо заказчику (трек %s)', track)
         to, tid = None, None
@@ -146,7 +154,7 @@ async def notify(bot, admins, row, who, track, status):
             text = f'📮 {who}: «{status}» (трек {track}). Почты заказчика не знаю — сообщите ему сами (письмо ждёт в отделении).'
     if not to:
         arrived = bank_store.load('track_arrive')
-        arrived[track] = 'no_address'
+        arrived[track] = 'disabled' if disabled else 'no_address'
         bank_store.save('track_arrive', arrived)
     for a in admins:
         await bot.send_message(a, text)

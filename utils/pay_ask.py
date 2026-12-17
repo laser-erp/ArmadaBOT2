@@ -114,7 +114,8 @@ def send(keys, rows, track_id, body, kind):
     subj = o.get('subject') or ''
     subj = (subj if subj.lower().startswith('re:') else f'Re: {subj}') if subj else f'Оплата по перевозке — {company.get("name")}'
     sign = mail_sign.info_text() if box == 'info' else mail_sign.text()
-    mid = mailer.send(o['to'], subj, body + '\n\n--\n' + sign, [], o.get('message_id', ''), None, sign, box)
+    mid = mailer.send(o['to'], subj, body + '\n\n--\n' + sign, [], o.get('message_id', ''), None, sign, box,
+                      kind=('remind' if kind == 'hard' else kind))
     sent = bank_store.load('mail_sent')
     sent[mid] = {'key': '', 'subject': subj, 'to': o['to'], 'pay_ask_row': ','.join(keys), 'pay_kind': kind,
                  'pay_items': [{'key': k, 'n': i + 1, 'bill': bill_of(r), 'amount': re.sub(r'\D', '', str(r[3])),
@@ -180,7 +181,11 @@ def run(today=None):
             keys, rows = [k for k, _ in items], [r for _, r in items]
             try:
                 to = send(keys, rows, track_ids(keys), letter(rows, kind), kind)
-            except Exception:
+            except Exception as e:
+                from utils.mailer import CustomerEmailDisabled
+                if isinstance(e, CustomerEmailDisabled):
+                    logging.info('Дата оплаты: %s — письма заказчику отключены в АРМАДЕ', rows[0][2])
+                    continue
                 logging.exception('Дата оплаты: письмо %s', rows[0][2])
                 continue
             if to:  # 16.12 (аудит): не отмечали «спрошено», если письмо не ушло (почту добавят позже — вопрос должен уйти)

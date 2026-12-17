@@ -74,6 +74,10 @@ async def _send_mail(message, key, address, state=None, mine=False):
     """25.11: есть ящик buh@armada.sx (SMTP_*) — письмо от него с PDF из банка; нет — как раньше, через банк.
     26.11: письмо «Документы по заказу» по образцу Евгения (utils/doc_letter.py) + сканы ТрН, если приложены."""
     from utils import mailer, tochka
+    from utils import armada_email
+    if not mine and armada_email.blocked(address):  # 17.12: почта заказчику отключена в карточке контрагента АРМАДЫ
+        await message.answer('🔕 Письма заказчику отключены в АРМАДЕ (карточка контрагента).')
+        return
     doc, code = bank_store.load('docs').get(key, {}), bank_store.load('state').get('code')
     data = (await state.get_data()) if state else {}
     from handlers.admin.bank_sel import items, chosen

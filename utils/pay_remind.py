@@ -43,7 +43,11 @@ def run(today=None):
         keys, rs = [k for k, _ in items], [r for _, r in items]
         try:
             to = send(keys, rs, track_ids(keys), SOFT.format(items=items_text(rs)), 'remind')
-        except Exception:
+        except Exception as e:
+            from utils.mailer import CustomerEmailDisabled
+            if isinstance(e, CustomerEmailDisabled):
+                logging.info('Напоминание об оплате: %s — письма заказчику отключены в АРМАДЕ', rs[0][2])
+                continue
             logging.exception('Напоминание об оплате: %s', rs[0][2])
             continue
         if to:  # 16.12 (аудит): без адреса не отмечаем — иначе после добавления почты напоминание не уйдёт
