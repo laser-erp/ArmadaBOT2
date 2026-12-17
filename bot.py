@@ -79,6 +79,13 @@ async def main():
         await sync_pin(bot)
     except Exception:
         logging.exception('Закреп «Есть обновление»')
+    try:  # 17.12: досылка бот → АРМАДА (карточки заказчиков и оплаты/документы), в фоне
+        from utils import armada_sync, armada_paycal
+        armada_sync.push_all_clients_bg()
+        armada_sync.push_recent_requests_bg()
+        armada_paycal.push_all_bg()
+    except Exception:
+        logging.exception('АРМАДА: стартовая досылка')
 
     try:
         sheduler.start()

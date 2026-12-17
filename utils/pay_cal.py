@@ -42,8 +42,18 @@ def _sync(key, what=None, value=None):
     bank_store.save_doc(key, cal_row=pay_calendar.add(rec))  # строки ещё нет — вся строка (с этой датой)
 
 
+def _armada(key, what=None, value=None):
+    """Оплата/документы → платёжный календарь АРМАДЫ; отдельно от Google-листа и в фоне."""
+    try:
+        from utils import armada_paycal
+        armada_paycal.push(key, what, value)
+    except Exception:
+        logging.exception('АРМАДА: платёжный календарь, счёт %s (%s)', key, what)
+
+
 def push(key, what=None, value=None, wait=False):
     """Строка по счёту (создать/обновить) или одна ячейка: what = 'sent' | 'got' | 'paid' | 'track'."""
+    _armada(key, what, value)
     def job():
         try:
             _sync(key, what, value)

@@ -121,8 +121,15 @@ async def _send_mail(message, key, address, state=None, mine=False):
     except Exception as e:
         await message.answer(f'❌ Не отправилось: {str(e)[:200]}')
         return
-    # 26.11 (Евгений): письмо на почту — НЕ «отправка документов» в календаре (там — оригиналы: почта России / ЭДО),
-    # дату ставим только кнопкой «📮 Документы».
+    # 17.12 (Евгений): если счёт/акт ушли на почту — это уже отправленные документы (F в календаре).
+    # Раньше письмо писали только в O (сканы), F оставался пустым — календарь показывал «не отправлены».
+    try:
+        if not mine and any(k in sel for k in ('bill', 'act')) and not doc.get('docs_sent'):
+            import datetime
+            from utils import pay_cal
+            pay_cal.mark(key, 'sent', datetime.date.today().isoformat())
+    except Exception:
+        logging.exception('Календарь: отметка об отправке документов по почте, счёт %s', key)
     if state and not mine:
         data = (await state.get_data()).get('bkm_scans', {})
         data.pop(key, None)

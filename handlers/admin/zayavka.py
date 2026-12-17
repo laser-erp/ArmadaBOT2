@@ -40,6 +40,8 @@ def summary(meta):
             f'Загрузка: {f.get("load") or "—"}', f'Контакт на загрузке: {f.get("load_contact") or "—"}',
             f'Выгрузка: {f.get("unload") or "—"}', f'Контакт на выгрузке: {f.get("unload_contact") or "—"}',
             f'Груз: {f.get("cargo") or "—"}']
+    if f.get('requirements'):
+        rows.append(f'Требования: {f.get("requirements")}')
     from utils.zayavka_req import lack_line  # 30.11: чего не хватает о заказчике — видно сразу
     line = lack_line(f.get('inn'), f.get('customer'))
     doubt = ['⚠️ Проверьте — ' + d for d in f.get('doubt') or []]  # 1.12: правила и нейросеть прочитали по-разному

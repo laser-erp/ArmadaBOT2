@@ -66,6 +66,12 @@ def save_client(inn, **changes):
     data[str(inn)] = {**data.get(str(inn), {}), **changes}
     save('clients', data)
     _to_sheet(str(inn), data[str(inn)])
+    try:  # бот → АРМАДА: новый/обновлённый контрагент появляется в кабинете сразу
+        from utils import armada_sync
+        armada_sync.push_client_bg(str(inn))
+    except Exception:
+        import logging
+        logging.exception('АРМАДА: не поставили контрагента %s на отправку', inn)
     return data[str(inn)]
 
 

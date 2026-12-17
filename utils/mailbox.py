@@ -1,11 +1,13 @@
 """Почтовый ящик заявок (Евгений 25.11: «а кто тогда будет смотреть почту?» → ящик info@armada.sx, сервер
 mail.armada.sx — MX переделали 25.11). Только ЧИТАЕМ: письма не удаляем, не отмечаем прочитанными (BODY.PEEK).
 Ящик и пароль — config.IMAP_USER / IMAP_PASSWORD (info@armada.sx). Какие письма уже видели — по UID."""
+import datetime
 import email
 import imaplib
 import os
 import re
 import ssl
+from email.utils import parseaddr, parsedate_to_datetime
 from email.header import decode_header, make_header
 
 import config
@@ -177,3 +179,72 @@ def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
             box.logout()
         except Exception:
             pass
+
+def _norm_subject(v):
+    s = _text(v or '').strip()
+    while re.match(r'(?i)^\s*(re|fwd?|fw|ответ|пересл)\s*:', s):
+        s = re.sub(r'(?i)^\s*(re|fwd?|fw|ответ|пересл)\s*:', '', s).strip()
+    return re.sub(r'\s+', ' ', s).lower()
+
+
+def thread_messages(letter, days=14):
+    """Письма переписки (тема + отправитель) из INBOX, новые первыми; у каждого id/ts/body."""
+    letter = letter or {}
+    user = letter.get('box')
+    boxcfg = next((b for b in boxes() if b[1] == user), None) or (boxes()[0] if len(boxes()) == 1 else None)
+    out, seen = [], set()
+    cur = (letter.get('body') or '').strip()
+    cur_id = str(letter.get('message_id') or '')
+    if cur:
+        out.append({'id': cur_id, 'ts': 0, 'body': cur})
+        if cur_id:
+            seen.add(cur_id)
+    if not boxcfg:
+        return out
+    try:
+        box = _connect(boxcfg)
+        try:
+            box.select('INBOX', readonly=True)
+            since = (datetime.date.today() - datetime.timedelta(days=days)).strftime('%d-%b-%Y')
+            _, data = box.uid('search', None, 'SINCE', since)
+            subj = _norm_subject(letter.get('subject'))
+            sender = parseaddr(letter.get('from') or letter.get('reply_to') or '')[1].lower()
+            got = []
+            for uid in (data[0] or b'').split():
+                _, msg = box.uid('fetch', uid, '(BODY.PEEK[])')
+                m = email.message_from_bytes(msg[0][1])
+                if _norm_subject(m.get('Subject')) != subj:
+                    continue
+                frm = parseaddr(m.get('From') or '')[1].lower()
+                rep = parseaddr(m.get('Reply-To') or m.get('From') or '')[1].lower()
+                if sender and sender not in (frm, rep):
+                    continue
+                mid = str(m.get('Message-ID') or '').strip()
+                if mid and mid in seen:
+                    continue
+                txt = (body_text(m) or '').strip()
+                if not txt:
+                    continue
+                try:
+                    ts = parsedate_to_datetime(m.get('Date')).timestamp()
+                except Exception:
+                    ts = 0
+                got.append({'id': mid, 'ts': ts, 'body': txt})
+                if mid:
+                    seen.add(mid)
+            got.sort(key=lambda x: x['ts'], reverse=True)
+            out.extend(got)
+        finally:
+            try:
+                box.logout()
+            except Exception:
+                pass
+    except Exception:
+        import logging
+        logging.exception('Почта: не прочитал переписку по письму %s', letter.get('message_id'))
+    return out
+
+
+def thread_bodies(letter, days=14):
+    """Тексты писем той же переписки (тема + отправитель), новые первыми."""
+    return [x['body'] for x in thread_messages(letter, days) if x.get('body')]

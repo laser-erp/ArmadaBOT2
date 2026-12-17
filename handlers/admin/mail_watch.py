@@ -57,9 +57,15 @@ async def _zayavka(bot, letter, name, path, text, how, fields, mark=''):
     meta = store.save(zid, src=src, src_hash=digest(src), how=how, text=text, fields=fields, extra=[],
                       mail_from=letter['from'], mail_subject=letter['subject'], mail_box=letter.get('box', ''),
                       mail_reply_to=_sender(letter), mail_message_id=letter.get('message_id', ''),
-                      mail_contact=__import__('utils.mail_contact').mail_contact.line(letter.get('body')))  # 7.12: логист из подписи письма
+                      mail_contact=__import__('utils.mail_contact').mail_contact.line(letter.get('body')),
+                      mail_body=letter.get('thread_body') or letter.get('body') or '')  # 17.12: переписка — для разбора/дополнения заявки
     from utils.zayavka_glue import glue  # 1.12: заказ по этой заявке уже идёт/закрыт — привязать
     glued = await glue(bot, zid, meta)
+    try:  # 17.12: черновик этой заявки — в АРМАДУ (если ещё не привязана к заказу)
+        from utils import armada_sync
+        armada_sync.push_request_draft_bg(zid)
+    except Exception:
+        logging.exception('АРМАДА: черновик новой заявки %s', zid)
     async with bot['session_factory']() as db:
         riders = await get_users(db)
     m = InlineKeyboardMarkup(row_width=2)
@@ -128,6 +134,14 @@ async def _one(bot, letter, user):
     if is_reply(letter):  # 4.12 (ответ «ВетерЭкспресс»): наш logo.png в цитате — не документ
         letter['files'] = [(n, p) for n, p in letter['files'] if not _decor(n, p)]
     if not letter['files'] and is_reply(letter):  # 25.11: вопрос заказчика в ответ на счёт/акт
+        try:  # 17.12: письмо из переписки может дополнять уже созданную заявку (контакт на выгрузке, время, маршрут)
+            if not _own(letter):
+                from utils import mail_thread_update
+                upd = await run(mail_thread_update.apply, letter)
+                if upd and upd.get('changed'):
+                    logging.info('Заявка %s дополнена из переписки: %s', upd.get('zid'), ', '.join(upd.get('fields') or []))
+        except Exception:
+            logging.exception('Почта: дополнение заявки из переписки')
         await notify(bot, letter, user)
         return
     if _own(letter):  # 26.11: наша же копия письма со счётом (Bcc себе) — не заявка и не карточка заказчика
@@ -171,6 +185,26 @@ async def _one(bot, letter, user):
     if zs:
         from utils.zayavka_read import _missing
         name, path, text, how, fields = min(zs, key=lambda z: len(_missing(z[4])))
+        # 17.12: переписка (не только вложение и последнее письмо) — заказчик дописывает заявку
+        # в соседнем письме без вложения: подача 8:00, маршрут, требования, подпись.
+        from utils import mailbox, mail_body_fields
+        try:
+            thread = await run(mailbox.thread_bodies, letter)
+        except Exception:
+            thread = [letter.get('body') or '']
+        thread_text = '\n\n'.join(x for x in thread if x)
+        letter['thread_body'] = thread_text
+        client_name = ''
+        if fields.get('inn'):
+            client_name = (bank_store.client(fields['inn']) or {}).get('name') or ''
+        fields = mail_body_fields.enrich(fields, thread_text, client_name)
+        try:
+            from email.utils import parseaddr
+            who = parseaddr(letter.get('from') or '')[0].strip()
+            if who and not fields.get('contact_name'):
+                fields['contact_name'] = who
+        except Exception:
+            pass
         if _missing(fields):  # 30.11: журнал для Claude — что не нашёл в заявке из почты (с файлом)
             from utils import relearn  # и отложить: после доучивания бот прочитает заново
             relearn.add(path, name, letter, 'zayavka', _missing(fields))

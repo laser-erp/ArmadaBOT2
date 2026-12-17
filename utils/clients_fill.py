@@ -58,4 +58,9 @@ def fill(inn, name='', email=''):
         card = {**card, **changed}
         data[inn] = card
         bank_store.save('clients', data)
+        try:  # эта ветка пишет clients.json напрямую — досылаем контрагента в АРМАДУ
+            from utils import armada_sync
+            armada_sync.push_client_bg(inn)
+        except Exception:
+            pass
     return changed
