@@ -64,10 +64,17 @@ def pending(force=False):
     since = datetime.date.fromisoformat(st['since'])
     price = fuel_bank.last_price(rows)
     out = []
+    receipt_skipped = False
     for rec in fuel_bank.unmatched(bank, rows, since=since):
+        if fuel_bank.receipt_match(rec):
+            st['done'][str(rec['id'])] = 'receipt'
+            receipt_skipped = True
+            continue
         if str(rec['id']) in st['done'] or (not force and str(rec['id']) in st['asked']):
             continue
         out.append((rec, fuel_bank.liters(abs(float(rec['amount'])), price)))
+    if receipt_skipped:
+        bank_store.save('fuel_bank', st)
     return out
 
 

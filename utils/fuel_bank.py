@@ -81,6 +81,41 @@ def last_price(rows):
     return PRICE
 
 
+FUEL_RX = re.compile(r'(?i)(бензин|дизел|топлив|солярк|АИ[- ]?\d{2}|ДТ\b|пропан|метан|\bгаз\b)')
+
+
+def receipt_match(rec, ctx=None):
+    """Покупка из банка уже есть в загруженном чеке (и это не топливо) — второй раз не спрашиваем.
+    460 ₽ 16.12 14:50 АЗК 402: в банке «Топливо», а чек — «Жидкость стеклоомывателя». ctx — items receipt_ctx для теста."""
+    from utils import shop_receipt
+    if ctx is None:
+        ctx = (shop_receipt._ctx_all() or {}).get('items') or {}
+    d, _ = op_date(rec)
+    a = abs(float(rec.get('amount') or 0))
+    if not d or not a:
+        return False
+    for c in (ctx.values() if isinstance(ctx, dict) else []):
+        name = str((c or {}).get('name') or '')
+        if not name or FUEL_RX.search(name):
+            continue
+        try:
+            if abs(float(c.get('sum') or 0) - a) > 1:
+                continue
+        except (TypeError, ValueError):
+            continue
+        m = re.match(r'(\d{2})\.(\d{2})\.(\d{4})', str(c.get('date') or ''))
+        if m:
+            cd = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        else:
+            try:
+                cd = datetime.date.fromisoformat(str(c.get('at') or '')[:10])
+            except ValueError:
+                continue
+        if abs((cd - d).days) <= 1:
+            return True
+    return False
+
+
 def state():
     st = bank_store.load('fuel_bank') or {}
     st.setdefault('asked', {})
