@@ -117,6 +117,12 @@ def sign_pdf(data, marks=True):
                 sign_fields(page, fields, marks, sign, stamp, text_words)
                 placed = True
             continue
+        from utils.pdf_sign_scan import scan_fields, sign_fields
+        fields = scan_fields(text_words, page)
+        if fields:  # та же логика, что у сканов: все поля с «Наволоцкий» рядом с подписью
+            sign_fields(page, fields, marks, sign, stamp, text_words)
+            placed = True
+            continue
         from utils.pdf_sign_cell import cell_spots  # 9.12: вынесено — файл > 200 строк
         cell = cell_spots(page)  # 9.12: наши реквизиты в ячейке таблицы — ставим в её свободное место
         spots = cell or _spots(text_words + drawn_lines(page), page.rect.height, page.rect.width)

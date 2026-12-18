@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from types import SimpleNamespace  # noqa: E402
 from utils import pdf_sign_scan  # noqa: E402
 
 WORDS = [
@@ -27,5 +28,14 @@ assert abs((sign[2] - sign[0]) - 40 * 72 / 25.4 * 0.85) < 0.1, (sign, 'подп�
 
 # без блока «Подписи сторон» место не выбираем
 assert pdf_sign_scan.scan_spots([(900, 100, 1000, 110, '______')], 792, 612) is None
+
+WORDS3 = [
+    (64, 747, 106, 756, 'Подписи'), (426, 747, 484, 756, 'Наволоцкий'),
+    (351, 87, 404, 95, 'подтверждаю'), (416, 109, 462, 116, 'Наволоцкий'),
+    (47, 743, 89, 752, 'Подписи'), (409, 751, 468, 760, 'Наволоцкий'),
+]
+class P:
+    rect = SimpleNamespace(width=612, height=792)
+assert len(pdf_sign_scan.scan_fields(WORDS3, P())) == 3, pdf_sign_scan.scan_fields(WORDS3, P())
 
 print('ok: сканированная заявка — подпись и печать на черте справа от Наволоцкого')
