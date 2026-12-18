@@ -214,7 +214,12 @@ async def _save(message, state, db, user_id, photo_id):
         except OSError:
             logging.exception('Расход: не сохранили фото чека из контекста')
             photo_path = None
-    await message.answer(text, reply_markup=await choose_menu(user_id, db))
+    if user_id in config.admin:
+        from keyboard.key_admin import admin_menu
+        markup = admin_menu()  # админ после расхода остаётся в админ-меню, а не получает «Открыть смену»
+    else:
+        markup = await choose_menu(user_id, db)
+    await message.answer(text, reply_markup=markup)
     rider = await get_rider_by_user_id(db, user_id)
     who = rider.username if rider else ('админ' if user_id in config.admin else '')
     for admin in config.admin:
