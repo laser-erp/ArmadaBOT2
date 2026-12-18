@@ -157,8 +157,8 @@ def get_ctx(ctx_id):
     return (_ctx_all().get('items') or {}).get(str(ctx_id)) or None
 
 
-def last_ctx(uid, hours=24):
-    """Последний разобранный чек этого админа (не старше hours) — для старой кнопки «expense_start»."""
+def last_ctx(uid, hours=24 * 7):
+    """Последний разобранный чек этого админа (не старше 7 дней — столько храним receipt_ctx)."""
     data = _ctx_all()
     cid = (data.get('last') or {}).get(str(uid))
     rec = (data.get('items') or {}).get(str(cid)) if cid else None
