@@ -50,4 +50,9 @@ def scan_spots(words, height, width=None):
     if h < 3.5:
         return None
     cx = (line[0] + line[2]) / 2
-    return _on_line(cx, line[3], h)
+    sign, _ = _on_line(cx, line[3], h)
+    # Настоящая круглая печать — 40 мм; у заказчика на скане примерно такой же размер.
+    d = 40 * 72 / 25.4
+    sx = max(4 + d / 2, min((width or 612) - 4 - d / 2, cx - 6))
+    sy = max(4 + d / 2, min(height - 4 - d / 2, line[3] - 30))
+    return sign, (sx - d / 2, sy - d / 2, sx + d / 2, sy + d / 2)
