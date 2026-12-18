@@ -193,6 +193,12 @@ async def _save(message, state, db, user_id, photo_id):
         async with busy(message, 'Записываю расход в таблицу…'):
             sheet, row = await run(add_expense, car, name, amount, sup)
         text = f'💸 Записано в «{sheet}», строка {row}:\n{car} — {name}, {amount} ₽, {sup}'
+        if ctx and ctx.get('zid'):
+            try:
+                from utils import shop_receipt
+                shop_receipt.save_ctx(ctx['zid'], {**ctx, 'car': car, 'expenseSheet': sheet, 'expenseRow': row})
+            except Exception:
+                logging.exception('Расход: не сохранили машину в контексте чека')
     except Exception:
         logging.exception('Расход: не записали в таблицу')
         text = f'Google Таблица не ответила — расход НЕ записан: {car} — {name}, {amount} ₽, {sup}. Попробуйте позже.'

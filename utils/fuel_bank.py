@@ -84,8 +84,8 @@ def last_price(rows):
 FUEL_RX = re.compile(r'(?i)(бензин|дизел|топлив|солярк|АИ[- ]?\d{2}|ДТ\b|пропан|метан|\bгаз\b)')
 
 
-def receipt_match(rec, ctx=None):
-    """Покупка из банка уже есть в загруженном чеке (и это не топливо) — второй раз не спрашиваем.
+def receipt_info(rec, ctx=None):
+    """Загруженный не-топливный чек, совпадающий с покупкой из банка (дата ±1 день, сумма ±1 ₽), или None.
     460 ₽ 16.12 14:50 АЗК 402: в банке «Топливо», а чек — «Жидкость стеклоомывателя». ctx — items receipt_ctx для теста."""
     from utils import shop_receipt
     if ctx is None:
@@ -93,7 +93,7 @@ def receipt_match(rec, ctx=None):
     d, _ = op_date(rec)
     a = abs(float(rec.get('amount') or 0))
     if not d or not a:
-        return False
+        return None
     for c in (ctx.values() if isinstance(ctx, dict) else []):
         name = str((c or {}).get('name') or '')
         if not name or FUEL_RX.search(name):
@@ -112,8 +112,12 @@ def receipt_match(rec, ctx=None):
             except ValueError:
                 continue
         if abs((cd - d).days) <= 1:
-            return True
-    return False
+            return c
+    return None
+
+
+def receipt_match(rec, ctx=None):
+    return receipt_info(rec, ctx) is not None
 
 
 def state():

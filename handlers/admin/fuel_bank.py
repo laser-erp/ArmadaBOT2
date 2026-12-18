@@ -64,18 +64,49 @@ def pending(force=False):
     since = datetime.date.fromisoformat(st['since'])
     price = fuel_bank.last_price(rows)
     out = []
-    receipt_skipped = False
     for rec in fuel_bank.unmatched(bank, rows, since=since):
         if fuel_bank.receipt_match(rec):
-            st['done'][str(rec['id'])] = 'receipt'
-            receipt_skipped = True
-            continue
+            continue  # уже есть чек — уведомление отправит receipt_notices, не вопрос про литры
         if str(rec['id']) in st['done'] or (not force and str(rec['id']) in st['asked']):
             continue
         out.append((rec, fuel_bank.liters(abs(float(rec['amount'])), price)))
-    if receipt_skipped:
-        bank_store.save('fuel_bank', st)
     return out
+
+
+def receipt_notices():
+    """→ [(банк, чек, машина, вид)] для покупок, уже сопоставленных с загруженным чеком.
+    Машина есть — пишем «расход учтён»; машины нет — один раз подсказываем, что расход не записан."""
+    bank, rows = _load()
+    st = fuel_bank.state()
+    if not st.get('since'):
+        st['since'] = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
+        bank_store.save('fuel_bank', st)
+    since = datetime.date.fromisoformat(st['since'])
+    out = []
+    for rec in fuel_bank.unmatched(bank, rows, since=since):
+        rid = str(rec['id'])
+        if rid in st['done']:
+            continue
+        info = fuel_bank.receipt_info(rec)
+        if not info:
+            continue
+        car = str(info.get('car') or '').strip()
+        if car:
+            out.append((rec, info, car, 'accounted'))
+        elif rid not in (st.get('notified_missing') or {}):
+            out.append((rec, info, '', 'missing'))
+    return out
+
+
+def receipt_text(rec, info, car, kind):
+    d, hm = fuel_bank.op_date(rec)
+    a = abs(float(rec.get('amount') or 0))
+    name = str(info.get('name') or 'покупка')
+    when = f'{d:%d.%m} {hm}'.strip() if d else '—'
+    if kind == 'accounted':
+        return f'💸 Расход {a:,.0f} ₽ от {when} ({name}) учтён на машину {car}.'.replace(',', ' ')
+    return (f'💸 Списание {a:,.0f} ₽ от {when} ({name}) есть в чеке, но в «Расходы» не записано: '
+            'машина не указана. Выберите «💸 Внести в расходы» в карточке чека.').replace(',', ' ')
 
 
 def card(rec, l):
@@ -93,6 +124,18 @@ def card(rec, l):
 async def job(bot):
     """Раз в день: новые заправки из банка без пары → админам."""
     try:
+        notices = await run(receipt_notices)
+        st = fuel_bank.state()
+        for rec, info, car, kind in notices:
+            text = receipt_text(rec, info, car, kind)
+            for a in config.admin:
+                await bot.send_message(a, text)
+            if kind == 'accounted':
+                st['done'][str(rec['id'])] = 'receipt'
+            else:
+                st.setdefault('notified_missing', {})[str(rec['id'])] = datetime.date.today().isoformat()
+        if notices:
+            bank_store.save('fuel_bank', st)
         items = await run(pending)
         st = fuel_bank.state()
         for rec, l in items:
@@ -110,8 +153,18 @@ async def cmd(message: Message):
     """/toplivo — все заправки из банка без пары (и уже спрошенные)."""
     if message.from_user.id not in config.admin:
         return
+    notices = await run(receipt_notices)
+    st = fuel_bank.state()
+    for rec, info, car, kind in notices:
+        await message.answer(receipt_text(rec, info, car, kind))
+        if kind == 'accounted':
+            st['done'][str(rec['id'])] = 'receipt'
+        else:
+            st.setdefault('notified_missing', {})[str(rec['id'])] = datetime.date.today().isoformat()
+    if notices:
+        bank_store.save('fuel_bank', st)
     items = await run(pending, True)
-    if not items:
+    if not items and not notices:
         await message.answer('⛽ Все заправки из банка есть в «Заправках».')
         return
     for rec, l in items:
