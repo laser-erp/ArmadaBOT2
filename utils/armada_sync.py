@@ -31,8 +31,24 @@ def cfg():
 
 
 def mapped(tid):
-    o = (cfg().get('orders') or {}).get(str(tid))
-    return str(o) if o else ''
+    """ID заказа АРМАДА по треку бота: из настроек, иначе — по заявке, у которой этот track_id."""
+    c = cfg()
+    o = (c.get('orders') or {}).get(str(tid))
+    if o:
+        return str(o)
+    try:
+        from utils import zayavka_store
+        for zid in os.listdir(zayavka_store.BASE):
+            meta = zayavka_store.load(zid)
+            if str(meta.get('track_id') or '') == str(tid):
+                oid = 'bot-z-' + zid
+                orders = dict(c.get('orders') or {})
+                orders[str(tid)] = oid
+                bank_store.save(KEY, {**c, 'orders': orders})
+                return oid
+    except Exception:
+        logging.exception('АРМАДА: не нашёл заявку по треку %s', tid)
+    return ''
 
 
 def _http(method, path, body=None, token=''):
