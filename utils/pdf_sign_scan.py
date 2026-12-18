@@ -26,33 +26,51 @@ def words(page, scale=2.0):
     return out
 
 
-def scan_spots(words, height, width=None):
-    """Место подписи на скане: нижний блок «Подписи сторон» и черта справа от фамилии.
-    В AS-NOVA это 2-я страница: «______ Наволоцкий Е.Н.». Берём правую нижнюю черту.
-    → (подпись, печать) или None."""
+def _fields(words, h, wpage):
     import re
-    from utils.pdf_sign import _on_line
-    low = [w for w in words if w[1] > height * 0.70]
-    if not low:
-        return None
-    if not any('подпис' in w[4].lower() for w in low):
-        return None
-    lines = [w for w in words if re.search(r'_{3,}', w[4]) and w[1] > height * 0.70]
-    if not lines:
-        return None
-    line = max(lines, key=lambda w: (w[0], w[1]))
-    line_w = line[2] - line[0]
-    if line_w < 30:
-        return None
-    # Подпись+печать занимают по ширине ≈15,6h, по высоте снизу ≈5,1h от черты.
-    # h=5.5 на А4 даёт подпись справа от «Наволоцкий» и не вылезает за нижний край.
-    h = min(6.0, line_w / 15.6, (height - 3 - line[3]) / 5.1)
-    if h < 3.5:
-        return None
-    cx = (line[0] + line[2]) / 2
-    sign, _ = _on_line(cx, line[3], h)
-    # Настоящая круглая печать — 40 мм; у заказчика на скане примерно такой же размер.
-    d = 40 * 72 / 25.4
-    sx = max(4 + d / 2, min((width or 612) - 4 - d / 2, cx - 6))
-    sy = max(4 + d / 2, min(height - 4 - d / 2, line[3] - 30))
-    return sign, (sx - d / 2, sy - d / 2, sx + d / 2, sy + d / 2)
+    names = [w for w in words if re.match(r'^наволоц', w[4].strip().lower(), re.I) and w[0] > wpage * 0.45]
+    contexts = [w for w in words if re.search(r'(подпис|подтвержд)', w[4], re.I)]
+    d = 40 * 72 / 25.4  # печать 40 мм, как у заказчика
+    sign_w, sign_h = d * 0.85, d * 0.45
+    out = []
+    for n in names:
+        if not any(abs(n[1] - c[1]) < 100 for c in contexts):
+            continue
+        line_y = n[3] + 3
+        cx = n[0] - 55
+        sx = max(4 + d / 2, min(wpage - 4 - d / 2, cx))
+        sy = max(4 + d / 2, min(h - 4 - d / 2, line_y - 30))
+        stamp = (sx - d / 2, sy - d / 2, sx + d / 2, sy + d / 2)
+        sign = (cx - sign_w / 2, line_y - 10 - sign_h / 2, cx + sign_w / 2, line_y - 10 + sign_h / 2)
+        out.append((sign, stamp))
+    return out
+
+
+def scan_fields(words, page):
+    """Все поля, где подписывается наша сторона: «Наволоцкий» рядом с «Подписи» / «подтверждаю»."""
+    return _fields(words, page.rect.height, page.rect.width)
+
+
+def scan_spots(words, height, width=None):
+    """Совместимость для старых тестов: первое поле."""
+    got = _fields(words, height, width or 612)
+    return got[0] if got else None
+
+
+def sign_fields(page, fields, marks, sign, stamp, text_words):
+    """Подпись+печать во всех полях скана; оговорка — в каждом поле (текст мелкий, места хватает)."""
+    import pymupdf as fitz
+    from utils.sign_terms import put_note
+    note_words = tuple(fitz.Rect(w[0], w[1], w[2], w[3]) for w in text_words)
+    # Оговорка — одна на страницу, у нижнего поля (у AS-NOVA на 2-й странице два поля).
+    note_i = max(range(len(fields)), key=lambda i: fields[i][0][3]) if fields else -1
+    for i, (sign_box, stamp_box) in enumerate(fields):
+        if marks and stamp:
+            page.insert_image(fitz.Rect(*stamp_box), filename=stamp, overlay=True)
+        if marks and sign:
+            page.insert_image(fitz.Rect(*sign_box), filename=sign, overlay=True)
+        if i == note_i:
+            try:
+                put_note(page, sign_box, (stamp_box,) + note_words)
+            except Exception:
+                pass

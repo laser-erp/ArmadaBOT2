@@ -102,25 +102,31 @@ def sign_pdf(data, marks=True):
     if marks and not sign and not stamp:
         return None, 'не загружены подпись и печать («⚙️ Ещё» → «🖋 Подпись и печать»)'
     doc = fitz.open(stream=data, filetype='pdf')
+    placed = False
     for page in reversed(doc):
         text_words = [w[:5] for w in page.get_text('words')]
         scanned = not text_words
         if scanned:
-            from utils.pdf_sign_scan import words as scan_words
+            from utils.pdf_sign_scan import words as scan_words, scan_fields, sign_fields
             text_words = scan_words(page)
+            fields = scan_fields(text_words, page)
+            if not fields:  # старые сканы с «Перевозчик» / «Исполнитель» без нашей фамилии
+                spots = _spots(text_words, page.rect.height, page.rect.width)
+                fields = [spots] if spots else []
+            if fields:
+                sign_fields(page, fields, marks, sign, stamp, text_words)
+                placed = True
+            continue
         from utils.pdf_sign_cell import cell_spots  # 9.12: вынесено — файл > 200 строк
-        cell = None if scanned else cell_spots(page)  # у скана нет текстового слоя и таблицы
-        spots = cell or _spots(text_words + ([] if scanned else drawn_lines(page)), page.rect.height, page.rect.width)
-        if scanned and not spots:
-            from utils.pdf_sign_scan import scan_spots
-            spots = scan_spots(text_words, page.rect.height, page.rect.width)
-        if spots and not cell and not scanned:
+        cell = cell_spots(page)  # 9.12: наши реквизиты в ячейке таблицы — ставим в её свободное место
+        spots = cell or _spots(text_words + drawn_lines(page), page.rect.height, page.rect.width)
+        if spots and not cell:
             try:  # 3.12: подпись с печатью левее, оговорка — справа от них (в ячейке — не двигаем: граница таблицы слева)
                 from utils.sign_terms import shift_left
                 spots = shift_left(page, spots[0], spots[1])
             except Exception:
                 pass
-        if not cell and not scanned:  # 9.12: правила дали место на тексте или не нашли — пустое место / Яндекс GPT
+        if not cell:  # 9.12: правила дали место на тексте или не нашли — пустое место / Яндекс GPT
             from utils.sign_free import choose
             spots = choose(page, spots)
         if spots:
@@ -130,14 +136,16 @@ def sign_pdf(data, marks=True):
                 page.insert_image(fitz.Rect(*spots[0]), filename=sign, overlay=True)
             try:  # 2.12: условие «Армады» мелко рядом с подписью (utils/sign_terms)
                 from utils.sign_terms import put_note
-                # У скана нет текстового слоя — передаём OCR-слова, чтобы оговорка не легла на фамилию.
-                note_words = tuple(fitz.Rect(w[0], w[1], w[2], w[3]) for w in text_words) if scanned else ()
-                put_note(page, spots[0], (spots[1],) + note_words, bottom=bool(cell))  # в ячейке — оговорка внизу листа
+                put_note(page, spots[0], (spots[1],), bottom=bool(cell))  # в ячейке — оговорка внизу листа
             except Exception:
                 pass
             out = doc.tobytes()
             doc.close()
             return out, ''
+    if placed:
+        out = doc.tobytes()
+        doc.close()
+        return out, ''
     doc.close()
     return None, 'не нашёл в заявке место подписи перевозчика («Перевозчик» / «Исполнитель» внизу)'
 

@@ -21,8 +21,9 @@ WORDS = [
 sign, stamp = pdf_sign_scan.scan_spots(WORDS, 792, 612)
 assert 300 < (sign[0] + sign[2]) / 2 < 410, sign
 assert sign[1] < 792 and stamp[3] <= 792, (sign, stamp)
-assert stamp[0] >= 292 and stamp[2] <= 409, (sign, stamp)
+assert stamp[0] >= 292 and stamp[2] <= 412, (sign, stamp)
 assert abs((stamp[2] - stamp[0]) - 40 * 72 / 25.4) < 0.1, (stamp, 'печать 40 мм')
+assert abs((sign[2] - sign[0]) - 40 * 72 / 25.4 * 0.85) < 0.1, (sign, 'подпись соразмерно печати')
 
 # без блока «Подписи сторон» место не выбираем
 assert pdf_sign_scan.scan_spots([(900, 100, 1000, 110, '______')], 792, 612) is None
