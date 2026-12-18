@@ -1,7 +1,6 @@
 """Ответ заказчика на счёт/акт (Евгений 25.11: «а если в ответ на счёт и акт напишут вопрос? как его увидим?»).
 Письмо без вложений, которое отвечает на наше (по In-Reply-To/References или «Re: Счёт №…»), — админу в бот с текстом
 и «✍️ Ответить»: ответ уходит письмом от buh@armada.sx в ту же переписку."""
-import io
 import re
 
 from aiogram import Dispatcher
@@ -80,44 +79,7 @@ async def ask(query: CallbackQuery, state: FSMContext):
     await state.update_data(mre=rid)
     await state.set_state('mail_reply')
     box = 'info' if str(r.get('box', '')).startswith('info') else 'buh'
-    await query.message.answer(f'Напишите ответ для {r["to"]} или пришлите файл/фото — уйдёт письмом от {box}@{company.get("domain")}. Файл можно с подписью.')
-
-
-async def send(message: Message, state: FSMContext):
-    from utils import mail_sign
-    from utils import mailer
-    rid = (await state.get_data()).get('mre')
-    r = bank_store.load('mail_replies').get(rid)
-    if not r or not mailer.enabled():
-        await message.answer('Не получилось: нет письма или не настроена почта buh@.')
-        return
-    text = (message.text or message.caption or '').strip()
-    files = []
-    if message.document:
-        buf = io.BytesIO()
-        await message.document.download(destination_file=buf)
-        files = [(message.document.file_name or 'document.pdf', buf.getvalue())]
-    elif message.photo:
-        pic = message.photo[-1]
-        buf = io.BytesIO()
-        await pic.download(destination_file=buf)
-        files = [(f'photo-{pic.file_unique_id}.jpg', buf.getvalue())]
-    if not text and not files:
-        await message.answer('Напишите текст ответа или пришлите файл/фото.')
-        return
-    if files and not text:
-        text = 'Документы во вложении.'
-    subject = r['subject'] if re.match(r'(?i)\s*re\s*:', r['subject']) else 'Re: ' + r['subject']
-    try:
-        box = 'info' if str(r.get('box', '')).startswith('info') else 'buh'  # 1.12: отвечаем с того ящика, куда писали
-        sign = mail_sign.info_text() if box == 'info' else None
-        await run(mailer.send, r['to'], subject, mail_sign.add(text) if box == 'buh' else text + '\n\n--\n' + sign,
-                  files, r['message_id'], None, sign, box)
-    except Exception as e:
-        await message.answer(f'❌ Не отправилось: {str(e)[:200]}')
-        return
-    await state.reset_state(with_data=False)
-    await message.answer(f'📧 Ответ{" с вложением" if files else ""} отправлен: {r["to"]}')
+    await query.message.answer(f'Напишите ответ для {r["to"]} или пришлите файл/фото. Я покажу черновик — отправите кнопкой «📤 Отправить»; текст можно исправить до отправки. Письмо уйдёт с {box}@{company.get("domain")}.')
 
 
 def _surname(name):
@@ -142,6 +104,7 @@ async def to_driver(query: CallbackQuery, db):
 
 
 def register_mail_reply(dp: Dispatcher):
-    dp.register_callback_query_handler(ask, lambda c: c.data.startswith('mre_'), state='*')
+    dp.register_callback_query_handler(ask, lambda c: bool(re.match(r'^mre_\d+$', c.data or '')), state='*')
     dp.register_callback_query_handler(to_driver, lambda c: c.data.startswith('mdr_'), state='*')
-    dp.register_message_handler(send, state='mail_reply', content_types=['text', 'document', 'photo'])
+    from handlers.admin.mail_reply_draft import register_mail_reply_draft
+    register_mail_reply_draft(dp)
