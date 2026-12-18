@@ -81,6 +81,28 @@ def set_driver(name):
     bot_settings.save(pack_driver=name)
 
 
+def driver_files(driver):
+    """Файлы паспорта и прописки выбранного водителя (bank_store 'driver_docs')."""
+    if not driver:
+        return []
+    from utils import bank_store
+    rec = (bank_store.load('driver_docs') or {}).get(driver) or {}
+    out = []
+    for key, label in (('passport', 'Паспорт'), ('propiska', 'Прописка')):
+        path = rec.get(key)
+        if path and os.path.exists(path):
+            out.append((label, path))
+    return out
+
+
+def has_driver_docs():
+    from utils import bank_store
+    for rec in (bank_store.load('driver_docs') or {}).values():
+        if any((rec or {}).get(k) for k in ('passport', 'propiska')):
+            return True
+    return False
+
+
 def letter(car='', driver=''):
     """(тема, вступление, [строки 📎], окончание) + [(имя вложения, путь)]."""
     rows, files = [], []
@@ -97,6 +119,10 @@ def letter(car='', driver=''):
             who = car if car and label in ('СТС', 'Договор аренды ТС') else \
                 driver.split()[0] if driver and label == 'Водительское удостоверение' else ''
             files.append((f'{label}{" " + who if who else ""}{part}{ext}', p))
+    for label, path in driver_files(driver):
+        ext = os.path.splitext(path)[1]
+        rows.append(label + (' (PDF)' if ext.lower() == '.pdf' else ''))
+        files.append((f'{label} {driver.split()[0]}{ext}', path))
     about = ', '.join(x for x in (f'а/м {car}' if car else '', f'водитель {driver}' if driver else '') if x)
     subject = 'Данные перевозчика ' + company.get('name') + (f' — {about}' if about else '')
     intro = 'Добрый день!\n\nПо вашему запросу направляем данные перевозчика' + (f' ({about})' if about else '') + ':'

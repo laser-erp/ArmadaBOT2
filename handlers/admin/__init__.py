@@ -45,6 +45,7 @@ from handlers.admin.doc_intake import register_doc_intake
 from handlers.admin.bank_spend import register_bank_spend
 from handlers.admin.zayavka_sign import register_zayavka_sign
 from handlers.admin.mail_reply import register_mail_reply
+from handlers.admin.driver_files import register_driver_files
 from handlers.admin.order_docs import register_order_docs
 from handlers.admin.glue_cmd import register_glue_cmd
 from handlers.admin.receipt_send import register_receipt_send
@@ -136,6 +137,7 @@ def register_admin(dp: Dispatcher):
     register_bank_spend(dp)
     register_zayavka_sign(dp)
     register_mail_reply(dp)
+    register_driver_files(dp)
     register_admin_start(dp)
     register_admin_riders(dp)
     register_admin_orders(dp)

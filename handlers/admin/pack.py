@@ -25,7 +25,7 @@ from utils.firm import firm_of  # 8.12: вынесено в utils (нужно и
 async def send_menu(query: CallbackQuery, state: FSMContext):
     if query.from_user.id not in config.admin:
         return
-    if not pack_store.items():
+    if not pack_store.items() and not pack_store.has_driver_docs():
         await query.message.answer('📁 Пакет пуст — загрузите один раз (кнопка ниже).',
                                    reply_markup=InlineKeyboardMarkup().add(_btn('📁 Загрузить пакет', 'pk_menu')))
         return
@@ -38,6 +38,8 @@ async def send_menu(query: CallbackQuery, state: FSMContext):
     m.add(_btn('🔙 Назад', 'menu_close'))  # 3.12 (Евгений): выход без отправки
     await state.set_state('pk_addr')
     names = ', '.join(label for label, _ in pack_store.grouped())
+    if pack_store.has_driver_docs():
+        names = ', '.join(x for x in (names, 'Паспорт и прописка водителя') if x)
     await query.message.answer(f'📤 Данные перевозчика ({names}).\nКуда отправить? Напишите почту '
                                    '(можно вставить текст с почтой целиком)' + (' или выберите:' if recent else '.'),
                                    reply_markup=m)

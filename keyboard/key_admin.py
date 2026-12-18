@@ -23,8 +23,9 @@ def admin_menu():
 
 def admin_people_menu():
     markup = InlineKeyboardMarkup(row_width=2)
-    markup.row(_btn('👤 Добавить водителя', 'add_rider'), _btn('🗑 Удалить водителя', 'del_rider'))
-    markup.row(_btn('🚗 Добавить машину', 'add_cars'), _btn('🚚 Тип кузова', 'body_menu'))  # 25.11: в счёт/акт
+    markup.row(_btn('👤 Добавить водителя', 'add_rider'), _btn('✏️ Изменить водителя', 'drv_f_start'))
+    markup.row(_btn('🗑 Удалить водителя', 'del_rider'), _btn('🚗 Добавить машину', 'add_cars'))
+    markup.row(_btn('🚚 Тип кузова', 'body_menu'))  # 25.11: в счёт/акт
     markup.row(_btn('🚫 Закрыть смену водителя (открыта по ошибке)', 'shc_pick'))  # 7.12
     markup.row(_btn('🔙 Назад', 'menu_close'))
     return markup
