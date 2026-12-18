@@ -103,16 +103,24 @@ def sign_pdf(data, marks=True):
         return None, 'не загружены подпись и печать («⚙️ Ещё» → «🖋 Подпись и печать»)'
     doc = fitz.open(stream=data, filetype='pdf')
     for page in reversed(doc):
+        text_words = [w[:5] for w in page.get_text('words')]
+        scanned = not text_words
+        if scanned:
+            from utils.pdf_sign_scan import words as scan_words
+            text_words = scan_words(page)
         from utils.pdf_sign_cell import cell_spots  # 9.12: вынесено — файл > 200 строк
-        cell = cell_spots(page)  # 9.12: наши реквизиты в ячейке таблицы — ставим в её свободное место
-        spots = cell or _spots([w[:5] for w in page.get_text('words')] + drawn_lines(page), page.rect.height, page.rect.width)
-        if spots and not cell:
+        cell = None if scanned else cell_spots(page)  # у скана нет текстового слоя и таблицы
+        spots = cell or _spots(text_words + ([] if scanned else drawn_lines(page)), page.rect.height, page.rect.width)
+        if scanned and not spots:
+            from utils.pdf_sign_scan import scan_spots
+            spots = scan_spots(text_words, page.rect.height, page.rect.width)
+        if spots and not cell and not scanned:
             try:  # 3.12: подпись с печатью левее, оговорка — справа от них (в ячейке — не двигаем: граница таблицы слева)
                 from utils.sign_terms import shift_left
                 spots = shift_left(page, spots[0], spots[1])
             except Exception:
                 pass
-        if not cell:  # 9.12: правила дали место на тексте или не нашли — пустое место / Яндекс GPT (utils/sign_free)
+        if not cell and not scanned:  # 9.12: правила дали место на тексте или не нашли — пустое место / Яндекс GPT
             from utils.sign_free import choose
             spots = choose(page, spots)
         if spots:
@@ -122,7 +130,9 @@ def sign_pdf(data, marks=True):
                 page.insert_image(fitz.Rect(*spots[0]), filename=sign, overlay=True)
             try:  # 2.12: условие «Армады» мелко рядом с подписью (utils/sign_terms)
                 from utils.sign_terms import put_note
-                put_note(page, spots[0], (spots[1],), bottom=bool(cell))  # в ячейке — оговорка внизу листа
+                # У скана нет текстового слоя — передаём OCR-слова, чтобы оговорка не легла на фамилию.
+                note_words = tuple(fitz.Rect(w[0], w[1], w[2], w[3]) for w in text_words) if scanned else ()
+                put_note(page, spots[0], (spots[1],) + note_words, bottom=bool(cell))  # в ячейке — оговорка внизу листа
             except Exception:
                 pass
             out = doc.tobytes()
