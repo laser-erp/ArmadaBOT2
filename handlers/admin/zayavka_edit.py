@@ -23,6 +23,20 @@ def current(fields, key):
     return fields.get(key) or ''
 
 
+def _set_route(fields, key, value):
+    """Правка первой точки не теряет остальные; «-» очищает все точки этого типа."""
+    fields[key] = value
+    points_key = 'loadPoints' if key == 'load' else 'unloadPoints'
+    if not fields.get(points_key):
+        return
+    if not value:
+        fields[points_key] = []
+    else:
+        points = list(fields[points_key])
+        points[0] = {**points[0], 'address': value}
+        fields[points_key] = points
+
+
 def apply(fields, key, text):
     """Новое значение строки; «-» — пусто (водителю строка не уйдёт)."""
     value = '' if text.strip() in ('-', '—') else ' '.join(text.split())
@@ -33,6 +47,8 @@ def apply(fields, key, text):
         m = re.search(r'(?<!\d)(\d{10}|\d{12})(?!\d)', value)
         fields['inn'] = m.group(1) if m else fields.get('inn', '')
         fields['customer'] = re.sub(r'(?i)[\s,;]*\bинн\b[\s:№]*', ' ', value.replace(m.group(1), '') if m else value).strip(' ,;:') if value else ''
+    elif key in ('load', 'unload'):
+        _set_route(fields, key, value)
     else:
         fields[key] = value
     return fields

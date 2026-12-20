@@ -16,6 +16,7 @@ import re
 import threading
 
 from utils import bank_store
+from utils.armada_sync_points import route_points
 
 KEY = 'armada_sync'
 MSK = datetime.timezone(datetime.timedelta(hours=3))
@@ -319,6 +320,9 @@ def _request_order_payload(zid, meta, own, customer, client_name, sid):
     if va:
         order['vehicleAt'] = va
     order.update(_cargo_numbers(cargo))
+    route = route_points(f)
+    if route:
+        order['routePoints'] = route
     return {k: v for k, v in order.items() if v not in ('', None, {}, [])}
 
 

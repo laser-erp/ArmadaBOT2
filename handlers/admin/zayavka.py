@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import config
 from handlers.admin.zayavka_chat import drop, forget, remember
 from utils import zayavka_store as store
+from utils import zayavka_points
 from utils.busy import busy, run
 from utils.db_query import get_users
 
@@ -37,8 +38,9 @@ def summary(meta):
             f'Заказчик: {f.get("customer") or "—"}' + (f' (ИНН {f["inn"]})' if f.get('inn') else ''),
             f'Ставка: {_rub(f.get("price")) or "—"} {f.get("nds") or ""}',
             f'Машина: {f.get("car") or "—"}',
-            f'Загрузка: {f.get("load") or "—"}', f'Контакт на загрузке: {f.get("load_contact") or "—"}',
-            f'Выгрузка: {f.get("unload") or "—"}', f'Контакт на выгрузке: {f.get("unload_contact") or "—"}',
+            *zayavka_points.route_rows(f),
+            f'Контакт на загрузке: {f.get("load_contact") or "—"}',
+            f'Контакт на выгрузке: {f.get("unload_contact") or "—"}',
             f'Груз: {f.get("cargo") or "—"}']
     if f.get('requirements'):
         rows.append(f'Требования: {f.get("requirements")}')

@@ -6,6 +6,7 @@
 import os
 
 from utils.zayavka_fields import parse
+from utils import zayavka_points
 from utils.zayavka_text import extract, IMAGES
 
 MAIN = ('date', 'time', 'load', 'load_contact', 'unload', 'unload_contact', 'price', 'customer', 'inn')
@@ -20,6 +21,7 @@ def read(path):
     """(текст, вид, поля). Для фото текст — первого прохода (для журнала), поля — лучшие из проходов.
     30.11: чего не нашли правила — добирает нейросеть Яндекса (utils/llm_fields), если в config.py есть ключ."""
     text, how, fields = _read(path)
+    fields = zayavka_points.attach(fields, text)
     from utils.doc_kind import kind  # нейросеть — только для заявок: счёт/акт/СТС не дочитываем (деньги, ложные «адреса»)
     if _missing(fields) and kind(text, fields)[0] == 'zayavka':
         from utils.llm_fields import fill
