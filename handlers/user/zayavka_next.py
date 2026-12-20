@@ -37,8 +37,14 @@ async def send_full(bot, zid, meta, head=''):
         except Exception:
             pass
     now = datetime.datetime.now().strftime(FMT)
-    return store.save(zid, sent=True, queued=False, chat_id=meta['rider_id'], message_id=sent.message_id,
+    meta = store.save(zid, sent=True, queued=False, chat_id=meta['rider_id'], message_id=sent.message_id,
                       sent_at=now, **({'accepted_at': meta.get('accepted_at') or now} if admin else {}))
+    try:  # 21.12: отправка водителю сразу назначает его и машину в заказе Армады
+        from utils import armada_sync_assign
+        armada_sync_assign.assign_bg(zid)
+    except Exception:
+        logging.exception('АРМАДА: автоназначение %s', zid)
+    return meta
 
 
 async def order_closed(bot, user_id, track_id):
