@@ -16,6 +16,7 @@ import re
 import threading
 
 from utils import bank_store
+from utils import armada_sync_replace
 from utils.armada_sync_points import route_points
 
 KEY = 'armada_sync'
@@ -351,24 +352,53 @@ def push_request_draft(zid):
         if not customer or not own:
             return {'ok': False, 'why': 'company_not_found'}
         order = _request_order_payload(zid, meta, own, customer, client_name, sid)
-        oid = order['id']
+        new_oid = order['id']
+        target = str(meta.get('armada_order_id') or '').strip() or new_oid
+        prev = ''
         existing = None
-        try:
-            existing = (_call('GET', f'/admin/super/orders/{oid}') or {}).get('order') or None
-        except Exception as e:
-            if ' 404 ' not in str(e):
-                raise
+        if target == new_oid:
+            for _score, pz, candidate in armada_sync_replace.candidates(zid, meta):
+                try:
+                    got = (_call('GET', f'/admin/super/orders/{candidate}') or {}).get('order') or None
+                except Exception as e:
+                    if ' 404 ' not in str(e):
+                        raise
+                    got = None
+                if got:
+                    target, prev, existing = candidate, pz, got
+                    break
+        if target != new_oid:
+            order['id'] = target
+        oid = target
+        replacement = oid != new_oid
+        if existing is None:
+            try:
+                existing = (_call('GET', f'/admin/super/orders/{oid}') or {}).get('order') or None
+            except Exception as e:
+                if ' 404 ' not in str(e):
+                    raise
         if existing:
-            # уже настоящий заказ/подтверждён/назначен — не трогаем
-            if existing.get('sequentialNumber') or existing.get('closedAt') or existing.get('cancelledAt') or existing.get('driverName') or existing.get('vehiclePlate') or existing.get('startOdometer') is not None:
-                return {'ok': True, 'id': oid, 'skipped': 'already_started'}
-            merged = _merge_missing(existing, order)
+            if replacement:
+                if not armada_sync_replace.replaceable(existing):
+                    return {'ok': True, 'id': oid, 'skipped': 'already_started', 'previous': prev}
+                merged = armada_sync_replace.merge(existing, order, oid)
+            else:
+                # тот же заказ: уже настоящий/подтверждён — только дополняем пустое
+                if existing.get('sequentialNumber') or existing.get('closedAt') or existing.get('cancelledAt') or existing.get('driverName') or existing.get('vehiclePlate') or existing.get('startOdometer') is not None:
+                    return {'ok': True, 'id': oid, 'skipped': 'already_started'}
+                merged = _merge_missing(existing, order)
             merged['id'] = oid
-            if merged == existing:
-                return {'ok': True, 'id': oid, 'unchanged': True}
-            res = _call('PATCH', f'/admin/orders/{oid}', {'order': merged})
-            return {'ok': True, 'id': oid, 'updated': True, 'res': res}
+            result = {'ok': True, 'id': oid, 'unchanged': True}
+            if merged != existing:
+                res = _call('PATCH', f'/admin/orders/{oid}', {'order': merged})
+                result = {'ok': True, 'id': oid, 'updated': True, 'res': res}
+            zayavka_store.save(zid, armada_order_id=oid)
+            if prev:
+                zayavka_store.save(prev, replaced_by=zid)
+                result['previous'] = prev
+            return result
         res = _call('POST', '/admin/orders', {'order': order})
+        zayavka_store.save(zid, armada_order_id=oid)
         return {'ok': True, 'id': oid, 'created': True, 'res': res}
     except Exception as e:
         logging.warning('АРМАДА: черновик заявки %s не передан: %s', zid, str(e)[:300])

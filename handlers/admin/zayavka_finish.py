@@ -28,6 +28,12 @@ async def finish(message: Message, state: FSMContext, db, zid, src, text, how, f
         await message.answer(zayavka_history.note(cached))
     from utils.zayavka_resend import digest
     meta = store.save(zid, src=src, src_hash=digest(src), how=how, text=text, fields=fields, extra=[])
+    try:  # 21.12: новая заявка сама создаёт/заменяет черновик заказа в АРМАДЕ
+        from utils import armada_sync
+        armada_sync.push_request_draft_bg(zid)
+    except Exception:
+        import logging
+        logging.exception('АРМАДА: черновик новой заявки %s', zid)
     await state.reset_state(with_data=False)
     await state.update_data(zv=zid)
     from utils.zayavka_glue import glue  # 1.12: заказ по этой заявке уже идёт/закрыт — привязать, водителя не спрашивать
