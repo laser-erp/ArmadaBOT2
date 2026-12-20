@@ -15,6 +15,7 @@ _ADDR = re.compile(
     re.I,
 )
 _CAPTION = re.compile(r'^\s*\(.*\)\s*$')
+_CONT = re.compile(r'^(?:литера|лит\.|корпус|корп\.|к\.|строение|стр\.|дом|д\.|офис|оф\.|кв\.|этаж|подъезд)\b', re.I)
 
 
 def _clean(s):
@@ -39,8 +40,11 @@ def _section(lines, head, stop_at_unload=False):
         if _STOP.match(line) or (stop_at_unload and _UNLOAD_HEAD.match(line)):
             break
         addr = _address(line)
-        if addr and addr not in out:
-            out.append(addr)
+        if addr:
+            if addr not in out:
+                out.append(addr)
+        elif out and _CONT.match(line):
+            out[-1] = _clean(out[-1] + ' ' + line)
     return out
 
 
