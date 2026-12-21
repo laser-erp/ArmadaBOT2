@@ -70,6 +70,11 @@ async def notify_async(bot, users, text, skip=()):
 
 async def choose_menu(user_id, session: AsyncSession):
     """Выбор меню — всегда полное меню. Блокировка в обработчиках."""
+    try:  # Армада — источник: если смену/ЕТО открыли в /v, меню бота видит то же
+        from utils import armada_shift_pull
+        await armada_shift_pull.sync_rider(session, user_id)
+    except Exception:
+        logging.exception('АРМАДА: обратная синхронизация смены')
     rider = await get_rider_by_user_id(session, user_id)
     
     if rider and rider.status:

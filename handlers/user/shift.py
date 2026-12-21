@@ -30,6 +30,12 @@ async def open_shift(query: CallbackQuery, state: FSMContext, db: AsyncSession, 
     """Открыть смену: путевой лист — один раз. 16.12 (аудит): повторная старая кнопка не плодит листы
     (показываем текущее меню и уже выписанный лист), не-водитель смену не откроет."""
     uid = query.from_user.id
+    try:  # смену могли открыть в /v — подтянуть состояние Армады до проверки
+        from utils import armada_shift_pull
+        await armada_shift_pull.sync_rider(db, uid)
+    except Exception:
+        import logging
+        logging.exception('АРМАДА: обратная синхронизация смены')
     rider = await get_rider_by_user_id(db, uid)
     if not rider:  # не-водитель (нет карточки в riders) — смену не открывает
         markup = await choose_menu(uid, db)

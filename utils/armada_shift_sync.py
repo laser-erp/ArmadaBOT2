@@ -35,6 +35,15 @@ def _num(v):
         return v
 
 
+def _invalidate():
+    """Сбросить кэш обратной синхронизации: только что сами записали смену в Армаду."""
+    try:
+        from utils import armada_shift_pull
+        armada_shift_pull.invalidate()
+    except Exception:
+        pass
+
+
 def open_shift(uid, name='', car='', started_at=None):
     """Открыть смену в Армаде (бот — оболочка). → id смены или ''. Повторно не открывает."""
     if not armada_sync.cfg().get('enabled'):
@@ -57,8 +66,9 @@ def open_shift(uid, name='', car='', started_at=None):
                   'car': car or '', 'driverId': got.get('driverId'),
                   'vehicleId': got.get('vehicleId')}
         _save(m)
-        logging.info('АРМАДА: смена бота %s открыта (%s, %s)', shift_id, name, car)
-        return shift_id
+    _invalidate()
+    logging.info('АРМАДА: смена бота %s открыта (%s, %s)', shift_id, name, car)
+    return shift_id
 
 
 def _vehicle_id(car):
@@ -118,8 +128,9 @@ def push_eto(uid, args, when=None):
         x['car'] = car
         m[uid] = x
         _save(m)
-        logging.info('АРМАДА: ЕТО водителя %s передано в смену %s', uid, sid)
-        return {'ok': True, 'shiftId': sid}
+    _invalidate()
+    logging.info('АРМАДА: ЕТО водителя %s передано в смену %s', uid, sid)
+    return {'ok': True, 'shiftId': sid}
 
 
 def close_shift(uid, odo=None):
@@ -141,7 +152,8 @@ def close_shift(uid, odo=None):
         x.update({'open': False, 'endedAt': ended, 'odo': shift.get('parkingOdometer')})
         m[uid] = x
         _save(m)
-        logging.info('АРМАДА: смена бота %s закрыта', x['id'])
+    _invalidate()
+    logging.info('АРМАДА: смена бота %s закрыта', x['id'])
 
 
 def note_odo(uid, odo):
