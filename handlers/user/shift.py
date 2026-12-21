@@ -11,6 +11,7 @@ from utils.service import choose_menu, send_message
 from gs.gs import write_zero_mileage
 from handlers.user.shift_fuel import close_shift, shift_fuel_no, shift_fuel_yes, shift_price, shift_liters
 from utils import trip_status
+from handlers.user.shift_fuel_fact import fuel_fact, tank_level, _tank_kb  # вынесено из shift.py
 
 
 async def waybill_for(message, uid, name):
@@ -42,6 +43,14 @@ async def open_shift(query: CallbackQuery, state: FSMContext, db: AsyncSession, 
         await query.message.answer('Смена уже открыта.', reply_markup=markup)  # меню — последним
         return
     await update_status(db, uid, True)
+    try:
+        from utils import armada_shift_sync, bank_store
+        from utils.busy import run
+        car = (bank_store.load('last_car') or {}).get(str(uid)) or 'М277НО198'
+        await run(armada_shift_sync.open_shift, uid, name, car)
+    except Exception:
+        import logging
+        logging.exception('АРМАДА: открыть смену')
     markup = await choose_menu(uid, db)
     from utils.service import notify_async
     # 8.12: сначала уведомления (самому себе — не нужно), чтобы меню осталось последним
@@ -74,6 +83,12 @@ async def res_close_shift(message: Message, state: FSMContext, db: AsyncSession,
     mileage = await checked(message, state, today_prev(uid, tracks))
     if mileage is None:
         return
+    try:
+        from utils import armada_shift_sync
+        armada_shift_sync.note_odo(uid, mileage)
+    except Exception:
+        import logging
+        logging.exception('АРМАДА: одометр смены')
 
     # 16.12 (аудит): только сегодняшний заказ водителя — вчерашний последний заказ не трогаем (его L/AE целы);
     # заказов сегодня нет — закрываем смену без записи пробега в заказ (раньше zip(*[]) падал после закрытия смены)
@@ -118,6 +133,13 @@ async def res_close_shift(message: Message, state: FSMContext, db: AsyncSession,
 async def finish_close_shift(message, state, db, bot, fact_text):
     # chat.id — и для текста, и для кнопки «топливо по датчику» (tank_level передаёт query.message: from_user — бот)
     uid = message.chat.id
+    try:
+        from utils import armada_shift_sync
+        from utils.busy import run
+        await run(armada_shift_sync.close_shift, uid, armada_shift_sync.shift_odo(uid))
+    except Exception:
+        import logging
+        logging.exception('АРМАДА: закрыть смену')
     markup = await choose_menu(uid, db)
     await message.answer('Смена закрыта. Спасибо за работу, хорошего отдыха!', reply_markup=markup)
     rider = await get_rider_by_user_id(db, uid)
@@ -136,67 +158,6 @@ async def finish_close_shift(message, state, db, bot, fact_text):
     except Exception:
         import logging
         logging.exception('Итог дня после закрытия смены')
-
-
-async def fuel_fact(message: Message, state: FSMContext, db: AsyncSession, bot: Bot):
-    try:
-        liters = float(message.text.replace(',', '.').strip())
-        if liters < 0 or liters > 500:
-            raise ValueError
-    except ValueError:
-        await message.answer('Напишите число литров, например 35 или 35,5')
-        return
-    await _apply_fact(message, state, db, bot, liters)
-
-
-def _tank_kb(capacity):
-    """¼ · ½ · ¾ · полный — по объёму бака (Настройки 2022, столбец J; по умолчанию 105 л)."""
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-    m = InlineKeyboardMarkup(row_width=4)
-    m.add(*[InlineKeyboardButton(text=f'{t} (~{round(capacity * k / 4):g} л)', callback_data=f'tank_{k}')
-            for k, t in ((1, '¼'), (2, '½'), (3, '¾'), (4, 'полный'))])
-    return m
-
-
-async def tank_level(query, state: FSMContext, db: AsyncSession, bot: Bot):
-    async with state.proxy() as data:
-        calc = data.get('fuel')
-    if not calc:
-        return
-    liters = round((calc.get('capacity') or 105) * int(query.data.split('_')[1]) / 4)
-    await _apply_fact(query.message, state, db, bot, liters)
-
-
-def _save_end(calc, liters):
-    """Итог смены для утреннего ЕТО. calc, посчитанный до обновления бота, не содержит car/odo_end — берём из строки ЕТО."""
-    from utils import shift_end
-    car, odo = calc.get('car'), calc.get('odo_end')
-    if not (car and odo):
-        from gs.gs import _book
-        from gs.row_fill import _num
-        from gs.sheets import ws as sheet_ws
-        vals = sheet_ws(_book(), 'ЕТО').row_values(calc['row'])
-        car, odo = vals[2], int(_num(vals[4])) + int(calc['km'])
-    shift_end.save(car, odo, liters, 'fact')
-
-
-async def _apply_fact(message, state, db, bot, liters):
-    async with state.proxy() as data:
-        calc = data.get('fuel')
-    from gs.fuel_balance import write_fact
-    from gs.row_fill import safe
-    from utils.busy import run
-    await run(safe, write_fact, calc['row'], liters)
-    await run(safe, _save_end, calc, liters)  # факт по датчику — вместо расчёта (8.12)
-    diff = round(liters - calc['expected'], 1)
-    if abs(diff) < 3:
-        text = f'Топливо: по норме {calc["expected"]:g} л, по датчику {liters:g} л — сходится.'
-    elif diff < 0:
-        text = f'Топливо: по норме {calc["expected"]:g} л, по датчику {liters:g} л — расход больше нормы на {-diff:g} л.'
-    else:
-        text = f'Топливо: по норме {calc["expected"]:g} л, по датчику {liters:g} л — в баке на {diff:g} л больше нормы.'
-    await message.answer(text)
-    await finish_close_shift(message, state, db, bot, text)
 
 
 async def smena_cmd(message: Message, state: FSMContext, db: AsyncSession):

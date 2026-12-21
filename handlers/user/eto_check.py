@@ -3,6 +3,7 @@
 ЕТО в таблицу, статус машины, путевой лист смены; плюс строка для бумажного журнала контроля (п. 9 Порядка) и отметка
 о контроле в путевом листе (utils/waybill.note). Не пройден — «выпуск на линию не разрешён», админам сообщение."""
 import datetime
+import logging
 
 from aiogram import Dispatcher
 from aiogram.dispatcher import FSMContext
@@ -80,6 +81,12 @@ async def finish(message, uid, state, passed, bot, remark=''):
         when = datetime.datetime.now()
         from utils.eto_today import mark  # 3.12: без ЕТО сегодня «Выехал» не пускает
         mark(uid, passed)  # 16.12: до choose_menu — меню/кнопки сразу с новым результатом ЕТО
+        if passed:
+            try:  # Армада — источник: ЕТО идёт в смену Армады, бот только оболочка
+                from utils import armada_shift_sync
+                await run(armada_shift_sync.push_eto, uid, args, when)
+            except Exception:
+                logging.exception('АРМАДА: ЕТО %s', uid)
         markup = await choose_menu(uid, db)
     if passed:
         from utils import bank_store  # машина последнего ЕТО — для путевого листа при открытии смены
