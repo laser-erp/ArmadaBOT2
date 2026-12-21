@@ -7,7 +7,7 @@ from utils.cash_word import is_cash  # 3.12: «безналичный» — не
 
 def state(track_id):
     """→ {'cash', 'cond', 'sent', 'got', 'paid', 'status', 'track', 'scans'} (пустые строки, если нет)."""
-    out = {k: '' for k in ('cond', 'sent', 'got', 'paid', 'status', 'track', 'scans')}
+    out = {k: '' for k in ('cond', 'sent', 'got', 'paid', 'status', 'track', 'scans', 'edo')}
     out['cash'] = False
     try:
         from gs.gs import find_id, _book
@@ -22,6 +22,11 @@ def state(track_id):
             c = rows[cal - 1] + [''] * 16
             out.update(cond=c[4], sent=c[5], got=c[6], paid=c[8], status=c[9], track=c[12].lstrip("'"), scans=c[14])
             out['cash'] = out['cash'] or is_cash(c[4])
+        try:
+            from utils import order_marks
+            out['edo'] = order_marks.get(str(track_id), 'edo') or ''
+        except Exception:
+            pass
     except Exception:
         pass
     return out
@@ -39,7 +44,14 @@ def lines(st, doc, let):
     if st['scans']:
         rows.append(f'Заказчику по e-mail: {st["scans"]}')
     track = let.get('track') or st['track']
-    if not track:
+    edo = str(st.get('edo') or '').strip()
+    if edo:
+        try:
+            d = f'{edo[8:10]}.{edo[5:7]}.{edo[:4]}' if len(edo) >= 10 and edo[4] == '-' else edo
+        except Exception:
+            d = edo
+        rows.append(f'Оригиналы: отправлены по ЭДО {d}')
+    elif not track:
         rows.append('Оригиналы почтой: конверт не оформлен')
     else:  # 7.12 (Евгений): конверт оформлен → в пути (есть статус на почте) → получены
         try:
@@ -55,6 +67,9 @@ def lines(st, doc, let):
             rows.append(f'Оригиналы почтой: сданы в отделение, трек {track} — статуса на почте ещё нет')
         else:
             rows.append(f'Оригиналы почтой: конверт оформлен (трек {track}) — сдайте на почте')
-    if st['status']:
-        rows.append(f'Оплата: {st["status"]}' + (f' ({st["paid"]})' if st['paid'] else ''))
+    status = st['status']
+    if status == 'Ожидает документы' and (st.get('got') or edo):
+        status = 'Ожидает оплату'
+    if status:
+        rows.append(f'Оплата: {status}' + (f' ({st["paid"]})' if st['paid'] else ''))
     return rows
