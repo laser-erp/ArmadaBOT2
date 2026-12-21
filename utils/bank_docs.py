@@ -135,6 +135,11 @@ def create(key, kind, term=None, number=None, extra=()):
         act = {'Positions': pos, 'totalAmount': total,
                'number': rec.get('bill_no') or doc.get('bill_no') or use_number(number or suggest_number())}
         rec['act'] = tochka.create_act(st['account'], st['code'], side(info), act, rec.get('bill') or doc.get('bill'))
+        try:
+            from utils import act_armada_sync
+            act_armada_sync.mark_tracks([i['track_id'] for i in infos])
+        except Exception:
+            logging.exception('акт Точки: синхронизация в Армаду')
     if info['inn']:  # запомнить срок и реквизиты заказчика — для следующих счетов (и заказов без заявки)
         bank_store.save_client(info['inn'], name=info['customer'], req=info.get('req', {}),
                                **({'term': term} if term not in (None, '0') else {}))  # «без срока» — не затирает
