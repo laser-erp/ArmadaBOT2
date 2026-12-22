@@ -116,4 +116,5 @@ def purpose(rec):
                     item = item[:1].lower() + item[1:]
             head += f' за {item}'
     nds = str(rec.get('nds') or '').strip()
-    return head + (f'. В т.ч. НДС {nds} руб.' if nds and not re.search(r'(?i)^без\s+ндс', nds) else '. Без НДС')
+    res = head + (f'. В т.ч. НДС {nds} руб.' if nds and not re.search(r'(?i)^без\s+ндс', nds) else '. Без НДС')
+    return re.sub(r'[«»]', '', res)

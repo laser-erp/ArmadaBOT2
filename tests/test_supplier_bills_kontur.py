@@ -35,6 +35,7 @@ from utils import supplier_bill_purpose as bp
 p = bp.purpose(r)
 assert 'FW:' not in p, p
 assert 'право использования' in p.lower(), p
+assert '«' not in p and '»' not in p, p
 assert 'Без НДС' in p and 'В т.ч. НДС Без' not in p, p
 b = supplier_bills.body(r, '40702810820000309401/044525104')
 assert '«' not in b['Data']['counterpartyName'] and '»' not in b['Data']['counterpartyName'], b
