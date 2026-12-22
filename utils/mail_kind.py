@@ -13,6 +13,8 @@ SENDERS = [
     (r'invoice@beeline\.ru', 'bill', 'Билайн (связь)'),
     (r'rnc\.rosneft\.ru', 'bill', 'РН-Карт (топливные карты)'),
     (r'spb-rent\.info', 'bill', 'Аренда офиса (ГСИ)'),
+    (r'skbkontur\.ru', 'bill', 'Контур (ЭДО)'),
+    (r'kontur\.ru', 'notice', 'Контур.Диадок'),
     (r'ati\.su', 'notice', 'ATI.SU'),
     (r'pofd\.ru|ofd\.ru|ofd\.yandex|taxcom|1-ofd', 'receipt', 'Чек'),
     (r'sberb2b\.ru|nic\.ru|rosbank\w*\.ru', 'ad', ''),

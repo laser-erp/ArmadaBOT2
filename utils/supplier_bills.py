@@ -25,7 +25,7 @@ def _sum(text):
     10.12: раньше сумма не извлекалась вовсе — платёжка просила данные, хотя сумма в счёте есть."""
     t = ' '.join((text or '').split())
     for pat in (r'(?i)всего\s+к\s+оплате\s*:?\s*([\d ]+[.,]\d{2})',
-                r'(?i)\bитого\s*(?:к\s+оплате)?\s*:?\s*([\d ]+[.,]\d{2})',
+                r'(?i)\bитого\s*(?:к\s+оплате|без\s+ндс)?\s*:?\s*(?:без\s+ндс\s*)?([\d ]+[.,]\d{2})',
                 r'(?i)\bна\s+сумму\s*:?\s*([\d ]+[.,]\d{2})'):
         m = re.search(pat, t)
         if m:
@@ -73,13 +73,13 @@ def _bank(text):
 def parse(text):
     """Из текста счёта: ИНН, название, реквизиты, номер и дата счёта, НДС, сумма, банк."""
     inn, name = requisites.company(text)
-    out = {'inn': inn, 'name': name, **requisites.parse(text, inn)} if inn else {}
+    out = {**({'inn': inn, 'name': name, **requisites.parse(text, inn)} if inn else {}), **({'nds': 'Без НДС'} if re.search(r'(?i)\bбез\s+ндс\b', text or '') else {})}
     t = ' '.join((text or '').split())
     if out and not out.get('bankCorrAccount'):  # бланк счёта 1С: к/с подписан «Сч. №», как и р/с
         k = re.search(r'(?<!\d)(301\d{17})(?!\d)', requisites._join_digits(t))
         if k:
             out['bankCorrAccount'] = k.group(1)
-    m = re.search(r'(?i)сч[её]т\w*\s*(?:на\s+оплату\s*)?№\s*([\w\-/]+)\s*от\s*(\d{1,2}[.\s]\s?[\wа-я]+[.\s]\s?\d{2,4})', t)
+    m = re.search(r'(?i)сч[её]т\w*(?:\s*[-–]\s*оферт\w*)?\s*(?:на\s+оплату\s*)?№\s*([\w\-/]+)\s*от\s*(\d{1,2}[.\s]\s?[\wа-я]+[.\s]\s?\d{2,4})', t)
     if m:
         out.update(no=m.group(1), date=m.group(2))
     m = re.search(r'(?i)(?:в\s*т\.?\s*ч\.?\s*)?НДС\s*\(?\s*(?:20|10|5|7)\s*%\)?\D{0,15}?(\d{1,3}(?:[  ]?\d{3})*[.,]\d{2})', t)
