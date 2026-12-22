@@ -24,6 +24,14 @@ async def notify(bot):
         if p.get('sent') is not False:
             continue
         p['sent'], p['pid'] = True, str(n)
+        if p.get('prepay'):
+            text = (f'💰 Платёж {p["amount"]} ₽ от {p["name"]} ({p["date"][8:10]}.{p["date"][5:7]}) — это предоплата.\n'
+                    f'Назначение: {p["purpose"] or "—"}\n{p.get("note") or ""}\nОставить авансом.')
+            m = InlineKeyboardMarkup(row_width=1)
+            m.add(InlineKeyboardButton('Готово — оставить авансом', callback_data=f'pmd_{p["pid"]}'))
+            for a in config.admin:
+                await bot.send_message(a, text, reply_markup=m)
+            continue
         text = (f'💰 Платёж {p["amount"]} ₽ от {p["name"]} ({p["date"][8:10]}.{p["date"][5:7]}) — не понял, за какие рейсы.\n'
                 f'Назначение: {p["purpose"] or "—"}')
         if p.get('note'):

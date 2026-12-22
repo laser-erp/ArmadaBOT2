@@ -86,6 +86,13 @@ def run(txs, done_ids):
         free = [r for r in rows if r[0] not in used]
         money = _money(t['amount'])
         bills = bills_in(t.get('purpose'))
+        # 22.12 (Евгений): «предоплата/аванс» без номеров счетов — НЕ спрашиваем рейсы; это аванс клиента.
+        if not bills and re.search(r'(?i)(предоплат\w*|аванс\w*)', str(t.get('purpose') or '')):
+            picks[t['id']] = {'sent': False, 'amount': t['amount'], 'date': t['date'][:10],
+                              'name': t.get('name', ''), 'purpose': t.get('purpose', '')[:150],
+                              'prepay': True, 'note': 'Предоплата/аванс — оставить авансом клиента, не разносить по рейсам.',
+                              'rows': []}
+            continue
         handled = False
         if bills:
             unpaid_bill = [r for r in free if similar(r[1], t) and bill_of(r[3]) in bills]
