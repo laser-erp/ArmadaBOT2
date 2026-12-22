@@ -82,7 +82,7 @@ async def done(query: CallbackQuery):
 async def advance(query: CallbackQuery):
     """Предоплата → «оставить авансом»: сопоставить ИНН заказчика по названию, передать в АРМАДУ (/payments/advances)."""
     from utils import armada_sync, advance_sync
-    from utils.pay_match import _money
+    from utils.pay_match import _money, similar
     try:
         _, pid = query.data.split('_', 1)
         picks, key = _find(pid)
@@ -92,7 +92,7 @@ async def advance(query: CallbackQuery):
         name = str(p.get('name') or '').strip()
         inn = ''
         for k, c in (bank_store.load('clients') or {}).items():
-            if isinstance(c, dict) and str(c.get('name') or '').strip() == name:
+            if isinstance(c, dict) and similar(str(c.get('name') or ''), p):
                 inn = str(k)
                 break
         client_id = ''
