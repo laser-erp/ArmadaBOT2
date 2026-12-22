@@ -16,6 +16,7 @@ from utils import mailbox  # noqa: E402
 
 def main():
     user, folder, last_arg = sys.argv[1], sys.argv[2], sys.argv[3]
+    imap_folder = sys.argv[4] if len(sys.argv) > 4 else 'INBOX'
     last_uid = None if last_arg in ('', 'None') else int(last_arg)
     boxes = [b for b in mailbox.boxes() if b[1] == user]
     if not boxes:
@@ -25,7 +26,7 @@ def main():
     def on_uid(uid):
         print(f'UID {uid}', file=sys.stderr, flush=True)
 
-    last, letters = mailbox.fetch_new(last_uid, folder, boxes[0], on_uid=on_uid)
+    last, letters = mailbox.fetch_new(last_uid, folder, boxes[0], on_uid=on_uid, imap_folder=imap_folder)
     print(json.dumps({'last': last, 'letters': letters}, ensure_ascii=False, default=str))  # 16.12: заголовок-Header не роняет чтение почты
 
 

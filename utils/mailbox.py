@@ -133,7 +133,7 @@ def _full_text(m):
     return '\n'.join(out)
 
 
-def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
+def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None, imap_folder='INBOX'):
     """(новый last_uid, [{uid, from, subject, files:[(имя, путь)]}]). last_uid None — первый раз: только запомнить.
     on_uid(uid) — вызывается перед разбором каждого письма (14.12: по нему видно, на каком письме завис разбор).
 
@@ -142,7 +142,7 @@ def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None):
     и >20 новых писем больше не теряются."""
     box = _connect(box_settings)
     try:
-        box.select('INBOX', readonly=True)
+        box.select(imap_folder, readonly=True)
         _, data = box.uid('search', None, 'ALL')
         uids = [int(x) for x in (data[0] or b'').split()]
         if not uids:
@@ -204,7 +204,7 @@ def thread_messages(letter, days=14):
     try:
         box = _connect(boxcfg)
         try:
-            box.select('INBOX', readonly=True)
+            box.select(imap_folder, readonly=True)
             since = (datetime.date.today() - datetime.timedelta(days=days)).strftime('%d-%b-%Y')
             _, data = box.uid('search', None, 'SINCE', since)
             subj = _norm_subject(letter.get('subject'))

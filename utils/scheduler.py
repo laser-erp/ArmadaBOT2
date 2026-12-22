@@ -170,6 +170,8 @@ def add_jobs(bot, session_factory):
     scheduler.add_job(summary_job, 'cron', hour=10, minute=3, args=[bot])
     from handlers.admin.mail_watch import check_job as mail_job  # 25.11: ящик заявок (info@armada.sx) — раз в 5 мин
     scheduler.add_job(mail_job, 'interval', minutes=5, args=[bot])
+    from handlers.admin.mail_hello_watch import check_job as mail_hello_job
+    scheduler.add_job(mail_hello_job, 'interval', minutes=5, args=[bot])
     scheduler.add_job(holidays_job, 'cron', month=12, day='1,15', hour=12, minute=41, args=[bot])  # 2.12: праздники на след. год
     scheduler.add_job(pay_ask_job, 'cron', day_of_week='mon-fri', hour=11, minute=17, args=[bot])  # 2.12: спросить дату оплаты
     scheduler.add_job(month_due_job, 'cron', day='1,4', hour=10, minute=31, args=[bot])  # 2.12: аренда, наличные АУСН

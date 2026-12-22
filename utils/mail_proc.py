@@ -12,11 +12,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-async def fetch_new(box, last_uid, folder, timeout=120):
+async def fetch_new(box, last_uid, folder, timeout=120, imap_folder='INBOX'):
     """→ {'last': int, 'letters': [...]} | {'timeout': True, 'stuck_uid': int|None} | {'error': str}."""
     proc = await asyncio.create_subprocess_exec(
         sys.executable, '-u', os.path.join(ROOT, 'tools', 'mail_fetch.py'),
-        box[1], folder, '' if last_uid is None else str(last_uid),
+        box[1], folder, '' if last_uid is None else str(last_uid), imap_folder,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     stuck = {'uid': None}
