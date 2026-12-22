@@ -28,7 +28,7 @@ async def notify(bot):
             text = (f'💰 Платёж {p["amount"]} ₽ от {p["name"]} ({p["date"][8:10]}.{p["date"][5:7]}) — это предоплата.\n'
                     f'Назначение: {p["purpose"] or "—"}\n{p.get("note") or ""}\nОставить авансом.')
             m = InlineKeyboardMarkup(row_width=1)
-            m.add(InlineKeyboardButton('Готово — оставить авансом', callback_data=f'pmd_{p["pid"]}'))
+            m.add(InlineKeyboardButton('Готово — оставить авансом', callback_data=f'pma_{p["pid"]}'))
             for a in config.admin:
                 await bot.send_message(a, text, reply_markup=m)
             continue
@@ -79,7 +79,43 @@ async def done(query: CallbackQuery):
         await query.message.edit_reply_markup(reply_markup=None)
 
 
+async def advance(query: CallbackQuery):
+    """Предоплата → «оставить авансом»: сопоставить ИНН заказчика по названию, передать в АРМАДУ (/payments/advances)."""
+    from utils import armada_sync, advance_sync
+    from utils.pay_match import _money
+    try:
+        _, pid = query.data.split('_', 1)
+        picks, key = _find(pid)
+        if not key:
+            return
+        p = picks[key]
+        name = str(p.get('name') or '').strip()
+        inn = ''
+        for k, c in (bank_store.load('clients') or {}).items():
+            if isinstance(c, dict) and str(c.get('name') or '').strip() == name:
+                inn = str(k)
+                break
+        client_id = ''
+        if inn:
+            r = armada_sync.push_client(inn) or {}
+            client_id = str(r.get('id') or '')
+        amount_kop = int(round(_money(p.get('amount')) * 100))
+        res = advance_sync.post_advance(client_id, amount_kop, p.get('date') or '', p.get('purpose') or '', name)
+        picks[key]['done'] = True
+        picks[key]['sent'] = True
+        picks[key]['advance_res'] = res if res else {'ok': False, 'why': 'no_armada'}
+        bank_store.save('pay_pick', picks)
+    except Exception:
+        import logging
+        logging.exception('Платёж: аванс (pid)')
+    try:
+        await query.message.delete()
+    except Exception:
+        await query.message.edit_reply_markup(reply_markup=None)
+
+
 def register_pay_pick(dp: Dispatcher):
     admin = lambda x: x.from_user.id in config.admin  # noqa: E731
     dp.register_callback_query_handler(toggle, lambda c: admin(c) and c.data.startswith('pmk_'), state='*')
     dp.register_callback_query_handler(done, lambda c: admin(c) and c.data.startswith('pmd_'), state='*')
+    dp.register_callback_query_handler(advance, lambda c: admin(c) and c.data.startswith('pma_'), state='*')
