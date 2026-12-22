@@ -52,6 +52,10 @@ def what(text):
     """Предмет счёта: текст из приписки «…НЕОБХОДИМО УКАЗЫВАТЬ: "…"», иначе «Назначение платежа: …»,
     иначе первая услуга из таблицы счёта."""
     t = text or ''
+    if 'Контур.Диадок' in t:
+        m = re.search(r'(?is)Право\s+использования.{0,320}?месяц\w*', t)
+        if m:
+            return ' '.join(m.group(0).split())[:160]
     q = _quoted_purpose(t)
     if q:
         return q[:160]
@@ -95,7 +99,8 @@ def purpose(rec):
     if item and BAD_ITEM.match(item):  # 16.12: «НЕОБХОДИМО…» — не предмет платежа
         item = ''
     if not item:  # запасной вариант — из темы письма («Счет на оплату проезда по ЗСД» → «проезд по ЗСД»)
-        subj = re.sub(r'(?i)^сч[её]т\s+на\s+оплату\s+', '', (rec.get('subject') or '').strip()).strip(' .')
+        subj = re.sub(r'(?i)^(?:fw|fwd|re):\s*', '', (rec.get('subject') or '').strip()).strip(' .')
+        subj = re.sub(r'(?i)^сч[её]т\s+на\s+оплату\s+', '', subj).strip(' .')
         if subj and not BAD_ITEM.match(subj) and subj.lower() != (rec.get('who') or '').lower():
             item = subj
     if item:
@@ -110,4 +115,5 @@ def purpose(rec):
                 if len(first) > 3 and first[:1].isupper() and not first.isupper():
                     item = item[:1].lower() + item[1:]
             head += f' за {item}'
-    return head + (f'. В т.ч. НДС {rec["nds"]} руб.' if rec.get('nds') else '. Без НДС')
+    nds = str(rec.get('nds') or '').strip()
+    return head + (f'. В т.ч. НДС {nds} руб.' if nds and not re.search(r'(?i)^без\s+ндс', nds) else '. Без НДС')

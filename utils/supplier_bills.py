@@ -203,7 +203,7 @@ def body(rec, account_id, day=None):
     acc, bic = account_id.split('/')
     to_acc, to_bic = rec['accountId'].split('/')
     data = {'accountCode': acc, 'bankCode': bic, 'counterpartyBankBic': to_bic, 'counterpartyAccountNumber': to_acc,
-            'counterpartyName': rec['name'], 'counterpartyINN': rec['inn'], 'counterpartyKPP': rec.get('kpp') or '0',
+            'counterpartyName': re.sub(r'[«»"“”„\',]', '', rec['name'] or '').replace('  ', ' ').strip(), 'counterpartyINN': rec['inn'], 'counterpartyKPP': rec.get('kpp') or '0',
             'paymentAmount': num(rec['sum']), 'paymentDate': (day or datetime.date.today()).isoformat(),
             'paymentPurpose': purpose(rec)[:210], 'payerINN': company.get('inn')}
     if rec.get('bankCorrAccount'):
