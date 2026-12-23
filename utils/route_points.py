@@ -15,6 +15,18 @@ def _addr(p):
 def build_points(fields):
     """Упорядоченный список точек: [{'kind': 'load'|'unload', 'address': str}, ...]."""
     f = fields or {}
+    explicit = f.get("points") or []
+    if explicit:
+        out = []
+        for p in explicit:
+            if not isinstance(p, dict):
+                continue
+            a = _addr(p)
+            if not a:
+                continue
+            out.append({"kind": "load" if p.get("kind") in ("load", "loading") else "unload", "address": a})
+        if out:
+            return out
     loads = [_addr(x) for x in (f.get("loadPoints") or []) if _addr(x)]
     unloads = [_addr(x) for x in (f.get("unloadPoints") or []) if _addr(x)]
     if not loads:
