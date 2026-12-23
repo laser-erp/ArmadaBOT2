@@ -61,9 +61,47 @@ def addresses(fields, key, singular):
     return out
 
 
+_MARK = re.compile(r'\(\s*(?:выгрузка\s*/\s*загрузка|загрузка\s*/\s*выгрузка|выгрузка|разгрузка|загрузка|погрузка)\s*\)', re.I)
+_WORD = re.compile(r'выгрузка|разгрузка|загрузка|погрузка', re.I)
+
+
+def _inline_points(lines):
+    """Точки, где тип стоит в самой строке адреса: «адрес (загрузка)», «адрес (выгрузка/загрузка)» — порядок как в заявке."""
+    pts = []
+    for line in lines:
+        m = _MARK.search(line)
+        if not m:
+            continue
+        addr = _clean(_MARK.sub('', line).rstrip(' -–—'))
+        if not addr:
+            continue
+        for mm in _WORD.finditer(m.group(0)):
+            kind = 'unloading' if mm.group(0).lower().startswith(('выгру', 'разгру')) else 'loading'
+            pts.append({'kind': kind, 'address': addr})
+    return pts
+
+
 def attach(fields, text):
-    """Добавляет loadPoints/unloadPoints; одиночные load/unload берет из первых точек."""
+    """Добавляет loadPoints/unloadPoints; одиночные load/unload берет из первых точек.
+    Если тип точки указан в строке адреса (Мирончук и др.) — сохраняет последовательность в fields['points']."""
     lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
+    inline = _inline_points(lines)
+    if inline:
+        loads = []
+        unloads = []
+        for p in inline:
+            bucket = loads if p['kind'] == 'loading' else unloads
+            if p['address'] not in bucket:
+                bucket.append(p['address'])
+        if loads:
+            fields['loadPoints'] = [{'address': a} for a in loads]
+            fields['load'] = loads[0]
+        if unloads:
+            fields['unloadPoints'] = [{'address': a} for a in unloads]
+            fields['unload'] = unloads[0]
+        if len(inline) > 2:
+            fields['points'] = inline
+        return fields
     loads = _section(lines, _LOAD_HEAD, stop_at_unload=True)
     unloads = _section(lines, _UNLOAD_HEAD)
     if loads:

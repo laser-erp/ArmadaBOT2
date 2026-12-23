@@ -43,3 +43,13 @@ def test_explicit_points_order_from_manual_order():
     f = {"points": [{"kind": "unloading", "address": "C"}, {"kind": "loading", "address": "A"},
                     {"kind": "unloading", "address": "D"}]}
     assert [(p["kind"], p["address"]) for p in build_points(f)] == [("unload", "C"), ("load", "A"), ("unload", "D")]
+
+
+def test_inline_markers_mironchuk():
+    from utils.zayavka_points import attach
+    text = "г.Спб, проспект Большевиков, 64к8с3 (загрузка)\nг.Спб, Большевиков 52 к9 (выгрузка/ загрузка) -\nНовоселье, Институтская улица, 1к1 (выгрузка)"
+    f = attach({}, text)
+    assert [(p["kind"], p["address"].split(",")[0]) for p in f["points"]] == [
+        ("loading", "г.Спб"), ("unloading", "г.Спб"), ("loading", "г.Спб"), ("unloading", "Новоселье")]
+    from utils.route_points import build_points
+    assert [p["kind"] for p in build_points(f)] == ["load", "unload", "load", "unload"]
