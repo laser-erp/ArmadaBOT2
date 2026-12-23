@@ -1,0 +1,45 @@
+"""Точки кругорейса: порядок загрузок и выгрузок заявки (Евгений 23.12.2026).
+
+Заявка приходит с loadPoints[] и unloadPoints[] (кругорейс: 2+2 и т.п.), но без порядка.
+Собираем последовательность точек: загрузка 1 → выгрузка 1 → загрузка 2 → выгрузка 2…
+Если списков нет — одна загрузка и одна выгрузка из полей load/unload (как раньше).
+"""
+
+
+def _addr(p):
+    if isinstance(p, dict):
+        return str(p.get("address") or p.get("addr") or "").strip()
+    return str(p or "").strip()
+
+
+def build_points(fields):
+    """Упорядоченный список точек: [{'kind': 'load'|'unload', 'address': str}, ...]."""
+    f = fields or {}
+    loads = [_addr(x) for x in (f.get("loadPoints") or []) if _addr(x)]
+    unloads = [_addr(x) for x in (f.get("unloadPoints") or []) if _addr(x)]
+    if not loads:
+        a = str(f.get("load") or "").strip()
+        loads = [a] if a else []
+    if not unloads:
+        a = str(f.get("unload") or "").strip()
+        unloads = [a] if a else []
+    points = []
+    for i in range(max(len(loads), len(unloads))):
+        if i < len(loads):
+            points.append({"kind": "load", "address": loads[i]})
+        if i < len(unloads):
+            points.append({"kind": "unload", "address": unloads[i]})
+    return points
+
+
+def next_point(points, done_count):
+    """Следующая точка после done_count пройденных (None — все пройдены)."""
+    points = points or []
+    i = int(done_count or 0)
+    return points[i] if 0 <= i < len(points) else None
+
+
+def is_last_point(points, index):
+    """Это последняя точка (после неё рейс можно закрывать)?"""
+    points = points or []
+    return bool(points) and int(index) >= len(points) - 1
