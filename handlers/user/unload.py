@@ -170,6 +170,13 @@ async def remarks_ask(query: CallbackQuery, db: AsyncSession, state: FSMContext)
 async def _save_remarks(target, bot, db, uid, track, raw, state=None):
     uf.set_remarks(track.id, raw)
     trip_status.set_unload_done(uid)
+    moved = False
+    try:  # 23.12 кругорейс: точка пройдена → следующая (загрузка или выгрузка)
+        if uf.advance_point(track.id):
+            moved = True
+            trip_status.reset(uid)
+    except Exception:
+        logging.exception('кругорейс: переход к следующей точке %s', track.id)
     _sync(track.id)
     if state is not None:
         try:
@@ -177,7 +184,14 @@ async def _save_remarks(target, bot, db, uid, track, raw, state=None):
         except Exception:
             pass
     await notify(bot, ut.notice_final(await rider_name(db, uid), track))
-    await target.answer(f'✅ Замечания: {uf.get(track.id).get("remarks")}.\n{ut.next_hint("close")}',
+    hint = ut.next_hint('close')
+    if moved:
+        cur, idx, pts = uf.current_point(track.id)
+        if cur:
+            hint = f'Следующая точка {idx + 1} из {len(pts)}: {"выгрузка" if cur.get("kind") == "unload" else "загрузка"} — {cur.get("address") or ""}'
+        else:
+            hint = 'Все точки пройдены — можно «Закрыть заказ»'
+    await target.answer(f'✅ Замечания: {uf.get(track.id).get("remarks")}.\n{hint}',
                         reply_markup=await choose_menu(uid, db))
 
 

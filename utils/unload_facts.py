@@ -121,9 +121,64 @@ def is_done(track_id, code):
     return _done(get(track_id), code)
 
 
+STEP_FIELDS = ('arrive_date', 'arrive_time', 'unload_start_date', 'unload_start_time',
+               'depart_date', 'depart_time', 'cargo_condition', 'remarks')
+
+
+def points_of(track_id):
+    """Точки кругорейса из заявки заказа (пусто — обычный рейс)."""
+    try:
+        from utils import roundtrip
+        return roundtrip.track_points(track_id)
+    except Exception:
+        return []
+
+
+def point_index(track_id):
+    try:
+        return int(get(track_id).get('point') or 0)
+    except Exception:
+        return 0
+
+
+def current_point(track_id):
+    pts = points_of(track_id)
+    i = point_index(track_id)
+    return (pts[i], i, pts) if 0 <= i < len(pts) else (None, i, pts)
+
+
+def advance_point(track_id):
+    """Точка пройдена: сохранить её шаги в points_done и перейти к следующей (только кругорейс, >2 точек)."""
+    pts = points_of(track_id)
+    if len(pts) <= 2:
+        return False
+    rec = get(track_id)
+    i = int(rec.get('point') or 0)
+    if i >= len(pts) - 1:
+        return False
+    done = list(rec.get('points_done') or [])
+    snap = {k: rec.get(k) for k in STEP_FIELDS if rec.get(k) not in (None, '')}
+    snap.update({'index': i, 'kind': pts[i].get('kind'), 'address': pts[i].get('address')})
+    done.append(snap)
+    fields = {'point': i + 1, 'points_done': done}
+    for k in STEP_FIELDS:
+        fields[k] = None
+    _patch(track_id, **fields)
+    return True
+
+
 def next_step(track_id):
-    """Следующий шаг водителя: код из STEPS, 'close' — все шаги пройдены."""
-    return _step_of(get(track_id))
+    """Следующий шаг водителя: код из STEPS, 'loaded' — загрузка текущей точки кругорейса, 'close' — всё пройдено."""
+    rec = get(track_id)
+    pts = points_of(track_id)
+    if len(pts) > 2:
+        i = int(rec.get('point') or 0)
+        cur = pts[i] if 0 <= i < len(pts) else None
+        if cur and cur.get('kind') == 'load':
+            return 'loaded'   # загрузка на текущей точке: ждём «Загрузился»
+        if _step_of(rec) == 'close' and i < len(pts) - 1:
+            return 'arrive'
+    return _step_of(rec)
 
 
 def mark(track_id, which, when=None, driver_id=None, route='', order_date='', customer=''):
