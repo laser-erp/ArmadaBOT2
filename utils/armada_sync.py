@@ -294,8 +294,7 @@ def _request_order_payload(zid, meta, own, customer, client_name, sid):
     from utils.route_points import build_points
     _pts = build_points(f)
     if len(_pts) > 2:
-        order['routePoints'] = [{'kind': x['kind'], 'address': x['address']} for x in _pts]
-        order['routePointsVersion'] = 1
+        order['routePoints'] = [{'kind': ('loading' if x['kind'] == 'load' else 'unloading'), 'address': x['address']} for x in _pts]
     if load_name:
         order['loadingContactName'] = load_name
     if load_phone:
