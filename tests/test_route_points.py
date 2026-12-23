@@ -24,3 +24,15 @@ def test_points_for_meta_and_done_count():
     assert done_count_from(meta, ["A", "C"]) == 2
     assert done_count_from(meta, ["A"]) == 1
     assert done_count_from(meta, []) == 0
+
+
+def test_two_loads_one_unload():
+    pts = build_points({"loadPoints": [{"address": "A"}, {"address": "B"}],
+                        "unloadPoints": [{"address": "C"}]})
+    assert [(p["kind"], p["address"]) for p in pts] == [("load", "A"), ("load", "B"), ("unload", "C")]
+
+
+def test_one_load_two_unloads():
+    pts = build_points({"loadPoints": [{"address": "A"}],
+                        "unloadPoints": [{"address": "C"}, {"address": "D"}]})
+    assert [(p["kind"], p["address"]) for p in pts] == [("load", "A"), ("unload", "C"), ("unload", "D")]

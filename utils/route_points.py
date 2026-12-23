@@ -24,11 +24,13 @@ def build_points(fields):
         a = str(f.get("unload") or "").strip()
         unloads = [a] if a else []
     points = []
-    for i in range(max(len(loads), len(unloads))):
-        if i < len(loads):
+    if len(loads) == len(unloads):
+        for i in range(len(loads)):
             points.append({"kind": "load", "address": loads[i]})
-        if i < len(unloads):
             points.append({"kind": "unload", "address": unloads[i]})
+    else:
+        # 2 загрузки + 1 выгрузка (догруз) или 1 загрузка + 2 выгрузки: сначала все загрузки, потом выгрузки
+        points = [{"kind": "load", "address": a} for a in loads] + [{"kind": "unload", "address": a} for a in unloads]
     return points
 
 
