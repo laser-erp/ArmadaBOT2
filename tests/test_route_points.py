@@ -14,3 +14,13 @@ def test_single_load_unload_fallback():
     pts = build_points({"load": "A", "unload": "C"})
     assert pts == [{"kind": "load", "address": "A"}, {"kind": "unload", "address": "C"}]
     assert next_point(pts, 2) is None
+
+
+def test_points_for_meta_and_done_count():
+    from utils.route_points import points_for_meta, done_count_from
+    meta = {"fields": {"loadPoints": [{"address": "A"}, {"address": "B"}],
+                       "unloadPoints": [{"address": "C"}, {"address": "D"}]}}
+    assert len(points_for_meta(meta)) == 4
+    assert done_count_from(meta, ["A", "C"]) == 2
+    assert done_count_from(meta, ["A"]) == 1
+    assert done_count_from(meta, []) == 0

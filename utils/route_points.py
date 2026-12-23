@@ -43,3 +43,21 @@ def is_last_point(points, index):
     """Это последняя точка (после неё рейс можно закрывать)?"""
     points = points or []
     return bool(points) and int(index) >= len(points) - 1
+
+
+def points_for_meta(meta):
+    """Точки из meta заявки (zayavka_store.load): загрузки/выгрузки в порядке заявки."""
+    return build_points((meta or {}).get("fields") or {})
+
+
+def done_count_from(meta, done_addresses):
+    """Сколько первых точек пройдено (по списку адресов, отмеченных водителем)."""
+    pts = points_for_meta(meta)
+    done = [str(a or "").strip() for a in (done_addresses or [])]
+    n = 0
+    for pt in pts:
+        if pt["address"] in done:
+            n += 1
+        else:
+            break
+    return max(0, min(n, len(pts)))
