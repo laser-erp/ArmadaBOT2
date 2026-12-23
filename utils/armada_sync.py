@@ -290,6 +290,12 @@ def _request_order_payload(zid, meta, own, customer, client_name, sid):
         order['loadingAddress'] = str(f.get('load'))
     if f.get('unload'):
         order['unloadingAddress'] = str(f.get('unload'))
+    # 23.12: кругорейс — передаём все точки заявки в Армаду (порядок загрузка/выгрузка поочерёдно)
+    from utils.route_points import build_points
+    _pts = build_points(f)
+    if len(_pts) > 2:
+        order['routePoints'] = [{'kind': x['kind'], 'address': x['address']} for x in _pts]
+        order['routePointsVersion'] = 1
     if load_name:
         order['loadingContactName'] = load_name
     if load_phone:
