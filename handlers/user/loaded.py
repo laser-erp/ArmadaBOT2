@@ -108,6 +108,12 @@ async def loaded(query: CallbackQuery, db: AsyncSession):
     fields = await order_fields(uid, track)
     was_loaded = trip_status.get(uid) == 'loaded'  # повтор до прибытия — админов второй раз не дёргаем
     trip_status.set_loaded(uid)
+    try:  # 23.12 кругорейс: загрузился на точке-загрузке → следующая точка (выгрузка)
+        cur, _, _ = uf.current_point(track.id)
+        if cur and cur.get('kind') == 'load':
+            uf.advance_point(track.id)
+    except Exception:
+        logging.exception('кругорейс: точка загрузки %s', track.id)
     try:  # 16.12: связка бот → АРМАДА: загрузился → loadedAt/loadedDepartAt + НЭП водителя и T2 ЭТрН
         import datetime
         from utils import armada_sync
