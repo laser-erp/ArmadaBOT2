@@ -36,3 +36,10 @@ def test_one_load_two_unloads():
     pts = build_points({"loadPoints": [{"address": "A"}],
                         "unloadPoints": [{"address": "C"}, {"address": "D"}]})
     assert [(p["kind"], p["address"]) for p in pts] == [("load", "A"), ("unload", "C"), ("unload", "D")]
+
+
+def test_explicit_points_order_from_manual_order():
+    from utils.route_points import build_points
+    f = {"points": [{"kind": "unloading", "address": "C"}, {"kind": "loading", "address": "A"},
+                    {"kind": "unloading", "address": "D"}]}
+    assert [(p["kind"], p["address"]) for p in build_points(f)] == [("unload", "C"), ("load", "A"), ("unload", "D")]
