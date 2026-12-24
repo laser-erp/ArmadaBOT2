@@ -157,14 +157,13 @@ def advance_point(track_id):
         return False
     rec = get(track_id)
     i = int(rec.get('point') or 0)
-    if i >= len(pts) - 1:
-        return False
+    last = i >= len(pts) - 1  # 24.12: последняя точка тоже пройдена — отметить в Армаде, но дальше не переходить
     done = list(rec.get('points_done') or [])
     snap = {k: rec.get(k) for k in STEP_FIELDS if rec.get(k) not in (None, '')}
     snap.update({'index': i, 'kind': pts[i].get('kind'), 'address': pts[i].get('address'),
                  'done_at': _msk_now().isoformat(timespec='seconds')})
     done.append(snap)
-    fields = {'point': i + 1, 'points_done': done}
+    fields = {'point': i if last else i + 1, 'points_done': done}
     for k in STEP_FIELDS:
         fields[k] = None
     _patch(track_id, **fields)
@@ -173,7 +172,7 @@ def advance_point(track_id):
         armada_route_done.mark(track_id, i, snap.get('done_at') or '')
     except Exception:
         logging.exception('кругорейс: отметка точки в Армаде %s', track_id)
-    return True
+    return not last
 
 
 def _same_place(a, b):
