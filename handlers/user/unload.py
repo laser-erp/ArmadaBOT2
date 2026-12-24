@@ -191,7 +191,7 @@ async def _save_remarks(target, bot, db, uid, track, raw, state=None):
             hint = f'Следующая точка {idx + 1} из {len(pts)}: {"выгрузка" if cur.get("kind") == "unload" else "загрузка"} — {cur.get("address") or ""}'
         else:
             hint = 'Все точки пройдены — можно «Закрыть заказ»'
-    await target.answer(f'✅ Замечания: {uf.get(track.id).get("remarks")}.\n{hint}',
+    await target.answer(f'✅ Замечания: {raw or uf.NO_REMARKS}.\n{hint}',
                         reply_markup=await choose_menu(uid, db))
 
 
