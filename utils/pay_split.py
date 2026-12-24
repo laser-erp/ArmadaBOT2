@@ -39,8 +39,8 @@ def bills_in(purpose):
     # следующие номера идут без «№» — берём числа после слова «счёт» (до 160 знаков), если перед «от <дата>» или после «№»
     for m in re.finditer(r'(?i)сч(?:[её]т\w*|\.)', t):
         seg = t[m.end(): m.end() + 160]
-        for mm in re.finditer(r'№\s*(\d{1,10})|(?<![\d.])(\d{1,10})\s+от\s+\d{1,2}[./]\d', seg):
-            out.add(mm.group(1) or mm.group(2))
+        for mm in re.finditer(r'(?<![\d.])(\d{1,10})\s+от\s+\d{1,2}[./]\d', seg):
+            out.add(mm.group(1))  # только «номер от дата» (№… уже разобран выше, «договор №…» не берём)
     return out
 
 
