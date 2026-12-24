@@ -18,9 +18,10 @@ def mark(track_id, index, at=''):
         p = pts[int(index)]
         if not isinstance(p, dict) or p.get('doneAt') or p.get('status') == 'done':
             return False
-        p['status'] = 'done'
-        if at:
-            p['doneAt'] = at
+        # Только факт — время прохождения точки. Статус (пройдена/сейчас/дальше) считает Армада.
+        p['doneAt'] = at or p.get('doneAt') or ''
+        if not p['doneAt']:
+            return False
         armada_sync._patch(oid, order)
         return True
     except Exception:
