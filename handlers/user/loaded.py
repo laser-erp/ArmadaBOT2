@@ -83,6 +83,16 @@ async def order_info(query: CallbackQuery, db: AsyncSession):
     from handlers.user.zayavka_link import load_text
     track = await _track(db, query.from_user.id)
     f = await order_fields(query.from_user.id, track)
+    pts = []
+    try:  # 24.12: кругорейс — в «Адресах заказа» показать все точки маршрута, а не первую пару
+        from utils import roundtrip
+        pts = roundtrip.track_points(track.id) if track else []
+    except Exception:
+        pts = []
+    if len(pts) > 2 and f:
+        from utils import roundtrip_card
+        await query.message.answer(roundtrip_card.card_text(f, pts))
+        return
     if not f:
         await query.message.answer('📋 Заявки к этому заказу нет.' + (f' Маршрут: {track.track}' if track else '')
                                    + '\nАдреса уточните у диспетчера.')
