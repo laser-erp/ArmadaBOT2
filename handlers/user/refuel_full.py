@@ -40,6 +40,7 @@ async def save_refuel(message, state: FSMContext, db, track_id, odometer):
         liters = data.pop('refuel_liters', None)
         price = data.pop('fuel_price', '')
         full = data.pop('refuel_full', False)
+        fuel_type = data.pop('fuel_type', None)
     if not liters:
         return
     from gs.refuels import add_refuel, car_of_track
@@ -54,7 +55,10 @@ async def save_refuel(message, state: FSMContext, db, track_id, odometer):
         return
     try:  # 24.12: факт топлива → заказ Армады (литры, цена, сумма, «до полного»)
         from utils import armada_sync
-        armada_sync.push(track_id, fuel_liters=liters, fuel_price=price, fuel_full=bool(full))
+        extra = {'fuel_liters': liters, 'fuel_price': price, 'fuel_full': bool(full)}
+        if fuel_type:
+            extra['fuel_type'] = fuel_type
+        armada_sync.push(track_id, **extra)
     except Exception:
         logging.exception('АРМАДА: топливо (заказ %s)', track_id)
     if fact:
