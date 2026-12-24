@@ -8,6 +8,7 @@
         'updated_at': '2026-12-15T15:42:10'}}
 Шаги строго по порядку: прибыл → «Выгружают» → убыл → состояние груза → замечания → «Закрыть заказ»."""
 import datetime
+import logging
 import re
 import threading
 from zoneinfo import ZoneInfo
@@ -160,12 +161,18 @@ def advance_point(track_id):
         return False
     done = list(rec.get('points_done') or [])
     snap = {k: rec.get(k) for k in STEP_FIELDS if rec.get(k) not in (None, '')}
-    snap.update({'index': i, 'kind': pts[i].get('kind'), 'address': pts[i].get('address')})
+    snap.update({'index': i, 'kind': pts[i].get('kind'), 'address': pts[i].get('address'),
+                 'done_at': _msk_now().isoformat(timespec='seconds')})
     done.append(snap)
     fields = {'point': i + 1, 'points_done': done}
     for k in STEP_FIELDS:
         fields[k] = None
     _patch(track_id, **fields)
+    try:  # 24.12: отметить точку и в заказе Армады («Сейчас: точка N из M» в карточке)
+        from utils import armada_route_done
+        armada_route_done.mark(track_id, i, snap.get('done_at') or '')
+    except Exception:
+        logging.exception('кругорейс: отметка точки в Армаде %s', track_id)
     return True
 
 

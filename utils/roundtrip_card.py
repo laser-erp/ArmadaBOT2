@@ -24,3 +24,20 @@ def card_text(f, points):
         if c:
             lines.append(f'📞 Контакт на {"загрузке" if kind == "load" else "выгрузке"}: {c}')
     return '\n'.join(lines)
+
+
+def loaded_text(f, point):
+    """Сообщение после «Загрузился» для кругорейса: следующая точка (выгрузка или загрузка) и её контакт."""
+    f = f or {}
+    kind = (point or {}).get('kind')
+    if kind == 'unload':
+        lines = ['📦 Загрузились — едем на выгрузку:', f'🏁 Выгрузка: {point.get("address") or "—"}']
+        c = _contact(f, 'unload')
+        if c:
+            lines.append(f'📞 Контакт на выгрузке: {c}')
+        return '\n'.join(lines) + '\nКогда приедете на выгрузку — нажмите «🚚 Прибыл на выгрузку».'
+    lines = ['📦 Загрузились — дальше загрузка:', f'📍 Загрузка: {point.get("address") or "—"}']
+    c = _contact(f, 'load')
+    if c:
+        lines.append(f'📞 Контакт на загрузке: {c}')
+    return '\n'.join(lines) + '\nКогда загрузитесь — нажмите «📦 Загрузился».'

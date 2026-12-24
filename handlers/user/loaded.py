@@ -124,6 +124,13 @@ async def loaded(query: CallbackQuery, db: AsyncSession):
             uf.advance_point(track.id)
     except Exception:
         logging.exception('кругорейс: точка загрузки %s', track.id)
+    nxt = None
+    try:  # 24.12: кругорейс — следующая точка для сообщения (адрес по порядку точек, не первая выгрузка заявки)
+        cur, _, pts = uf.current_point(track.id)
+        if len(pts) > 2 and cur:
+            nxt = cur
+    except Exception:
+        nxt = None
     try:  # 16.12: связка бот → АРМАДА: загрузился → loadedAt/loadedDepartAt + НЭП водителя и T2 ЭТрН
         import datetime
         from utils import armada_sync
@@ -134,13 +141,17 @@ async def loaded(query: CallbackQuery, db: AsyncSession):
     markup = await choose_menu(uid, db)
     from handlers.user.no_docs import BTN  # 2.12: на погрузке документы не дали — фото и письмо заказчику
     markup.inline_keyboard.insert(0, [BTN])
-    await query.message.answer(unload_text(fields, track.track if track else ''), reply_markup=markup)
+    text = unload_text(fields, track.track if track else '')
+    if nxt:
+        from utils import roundtrip_card
+        text = roundtrip_card.loaded_text(fields, nxt)
+    await query.message.answer(text, reply_markup=markup)
     if was_loaded:  # 16.12: старая кнопка «Загрузился» статус не откатывает и админов не дублирует
         return
     rider = await get_rider_by_user_id(db, uid)
     name = rider.username if rider else 'Водитель'
     await notify_async(query.bot, config.admin,
-                       f'📦 {name} загрузился, едет на выгрузку: {fields.get("unload") or track.track or "—"}')
+                       f'📦 {name} загрузился, едет на выгрузку: {(nxt or {}).get("address") or fields.get("unload") or track.track or "—"}')
 
 
 def register_loaded(dp: Dispatcher):
