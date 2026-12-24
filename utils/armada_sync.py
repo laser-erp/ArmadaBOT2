@@ -526,6 +526,16 @@ def _apply(o, f, tid):
         put('unloadCargoCondition', f['cargo'])
     if f.get('remarks'):
         put('unloadRemarks', f['remarks'])
+    if f.get('fuel_liters'):
+        put('refueled', True)
+        put('fuelLiters', float(f['fuel_liters']))
+        if f.get('fuel_price'):
+            put('fuelPricePerLiter', float(f['fuel_price']))
+            put('fuelTotalCost', round(float(f['fuel_liters']) * float(f['fuel_price']), 2))
+        if f.get('fuel_full'):
+            put('refuelFull', True)
+        if f.get('fuel_type'):
+            put('fuelType', f['fuel_type'])
     if f.get('closed_at'):
         put('closedAt', f['closed_at'], only_empty=True)
     if f.get('closed_at') and not o.get('status') == 'closed':

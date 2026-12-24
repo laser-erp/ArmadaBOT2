@@ -52,6 +52,11 @@ async def save_refuel(message, state: FSMContext, db, track_id, odometer):
     except Exception:
         logging.exception('Заправки: не записали')
         return
+    try:  # 24.12: факт топлива → заказ Армады (литры, цена, сумма, «до полного»)
+        from utils import armada_sync
+        armada_sync.push(track_id, fuel_liters=liters, fuel_price=price, fuel_full=bool(full))
+    except Exception:
+        logging.exception('АРМАДА: топливо (заказ %s)', track_id)
     if fact:
         norm = await run(lambda: car_consumption(_settings(), car))
         text = (f'⛽ Расход по факту: {fact:g} л/100 км (за {dist} км с прошлой полной заправки)'
