@@ -167,6 +167,13 @@ def advance_point(track_id):
     return True
 
 
+def _same_place(a, b):
+    """Та же точка/место (для кругорейса: выгрузка и следующая загрузка в одном месте)."""
+    def n(x):
+        return ' '.join(str(x or '').replace('ё', 'е').lower().split())
+    return bool(n(a)) and n(a) == n(b)
+
+
 def next_step(track_id):
     """Следующий шаг водителя: код из STEPS, 'loaded' — загрузка текущей точки кругорейса, 'close' — всё пройдено."""
     rec = get(track_id)
@@ -176,8 +183,15 @@ def next_step(track_id):
         cur = pts[i] if 0 <= i < len(pts) else None
         if cur and cur.get('kind') == 'load':
             return 'loaded'   # загрузка на текущей точке: ждём «Загрузился»
-        if _step_of(rec) == 'close' and i < len(pts) - 1:
+        step = _step_of(rec)
+        nxt = pts[i + 1] if i + 1 < len(pts) else None
+        # 24.12 (Евгений): «зачем „Убытие“, если тут же гружусь» — выгрузка и следующая загрузка
+        # на том же адресе: «Убытие» не спрашиваем, сразу состояние груза и замечания.
+        if step == 'depart' and cur and cur.get('kind') == 'unload' and nxt and _same_place(cur.get('address'), nxt.get('address')):
+            return 'condition'
+        if step == 'close' and i < len(pts) - 1:
             return 'arrive'
+        return step
     return _step_of(rec)
 
 
