@@ -24,6 +24,43 @@ from utils import pay_cal; pay_cal.push = lambda *a, **k: None  # 26.11: и бе
 bank_store.refresh_client = lambda inn, name='': bank_store.client(inn)
 bot_settings.PATH = os.path.join(tempfile.mkdtemp(), 's.json')
 from utils import tochka, bank_docs, act_text
+from utils import armada_pay_rows as APR, armada_pay_write as APW
+
+
+def _arm():
+    out = []
+    for k, d in (bank_store.load('docs') or {}).items():
+        if not d.get('bill'):
+            continue
+        paid = d.get('status') == 'paid'
+        amt = int(round(float(d.get('amount') or 0) * 100))
+        out.append({'externalKey': f'bot:bill:{d.get("bill_no")}', 'externalInvoiceNo': str(d.get('bill_no') or ''),
+                    'externalInvoiceId': d.get('bill'), 'customerName': d.get('name') or '', 'amountKop': amt,
+                    'remainingKop': 0 if paid else amt, 'paymentState': 'paid' if paid else 'unpaid',
+                    'isOpen': not paid, 'statusLabel': 'Оплачено' if paid else 'Срок идёт',
+                    'dueDate': d.get('due') or '', 'payments': [],
+                    'legacy': {'trackId': str(d.get('track_id') or '')}})
+    return out
+
+
+APR.raw_rows = _arm
+APR.rows = lambda: [[''] * 19 for _ in range(7)] + [APR.to_row(r) for r in _arm()]
+
+
+def _mark(key, amount_kop=None, paid_at=None, comment='', external_id=None, how=None):
+    r = next((x for x in _arm() if APR.key_of(x) == key), None)
+    if not r:
+        return {'ok': False}
+    if r['paymentState'] == 'paid':
+        return {'ok': True, 'idempotent': True}
+    for dk, dd in (bank_store.load('docs') or {}).items():
+        if dd.get('bill') and str(dd.get('bill_no') or '') == str(r.get('externalInvoiceNo')):
+            bank_store.save_doc(dk, status='paid', paid=paid_at, paid_at=paid_at, paid_by=how or 'тест')
+    return {'ok': True, 'idempotent': False}
+
+
+APW.mark_paid = _mark
+APW.set_promised = lambda *a, **k: []
 
 CALLS = []
 tochka.account = lambda: ('40702810/044525104', 'C1')

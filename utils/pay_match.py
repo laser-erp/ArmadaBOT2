@@ -83,10 +83,9 @@ def _ddmm(date):
 def unsettled(all_rows, txs):
     """7.12: поступление, которое уже закрыло строку календаря (та же сумма и плательщик, «Дата оплаты» = дата поступления),
     не отдаём другой строке — иначе платёж «по счёту №81» отмечал бы ещё и №82 того же заказчика (Геотехнология)."""
-    from gs import pay_calendar
     left = list(txs)
     for i, r in enumerate(all_rows, 1):
-        if i < pay_calendar.FIRST:
+        if i < 8:
             continue
         r = list(r) + [''] * 12
         money = _money(r[3])

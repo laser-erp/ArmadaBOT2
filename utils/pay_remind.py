@@ -6,7 +6,7 @@ import datetime
 import logging
 
 from utils import bank_store
-from utils.pay_ask import COL, control, groups, items_text, mark, send, track_ids
+from utils.pay_ask import control, groups, items_text, mark, send, track_ids
 
 SOFT = ('Добрый день!\n\nОплата ожидалась:\n{items}\n\nЕсли платёж уже отправлен — пришлите, пожалуйста, '
         'платёжное поручение. Спасибо!')
@@ -33,16 +33,16 @@ def _alert_due(r, a, today):
 
 def run(today=None):
     """→ [(текст для админа, ключи для кнопок или None)]."""
-    from gs import pay_calendar as pc
+    from utils import armada_pay_rows
     today = today or datetime.date.today()
     if today.weekday() >= 5:
         return []
-    rows = pc._ws().get_all_values()
+    rows = armada_pay_rows.rows()
     out = []
     for items in groups(rows, _soft_due, today).values():
         keys, rs = [k for k, _ in items], [r for _, r in items]
         try:
-            to = send(keys, rs, track_ids(keys), SOFT.format(items=items_text(rs)), 'remind')
+            to = send(keys, rs, track_ids(keys, rows), SOFT.format(items=items_text(rs)), 'remind')
         except Exception as e:
             from utils.mailer import CustomerEmailDisabled
             if isinstance(e, CustomerEmailDisabled):
@@ -62,10 +62,9 @@ def run(today=None):
 
 
 def hard_text(keys, today=None):
-    from gs import pay_calendar as pc
+    from utils import armada_pay_rows
     today = today or datetime.date.today()
-    rows = [list(r) + [''] * 16 for r in pc._ws().get_all_values()[7:]]
-    rs = [r for r in rows if str(r[11]).strip() in keys]
+    rs = armada_pay_rows.find(armada_pay_rows.rows(), keys)
     return rs, HARD.format(items=items_text(rs), until=workdays_after(today, 5).strftime('%d.%m.%Y'))
 
 
@@ -78,14 +77,11 @@ def send_hard(keys):
 
 def set_promised(main_rows, d):
     """Обещанная дата → столбец P строк рейсов ('807' или '803,807'); отметка «ответили»."""
-    from gs import pay_calendar as pc
-    ws = pc._ws()
-    rows = ws.get_all_values()
-    for mr in str(main_rows).split(','):
-        row = pc.row_of_trip(rows, mr)
-        if row and d:
-            ws.update(f'{COL}{row}', [[d.strftime('%d.%m.%Y')]], value_input_option='USER_ENTERED')
+    from utils import armada_pay_write
+    keys = [k.strip() for k in str(main_rows).split(',') if k.strip()]
+    if d:
+        armada_pay_write.set_promised(keys, d)
     asks = bank_store.load('pay_ask')
-    for mr in str(main_rows).split(','):  # новая дата — напоминания по ней заново
-        asks[mr] = {k: v for k, v in asks.get(mr, {}).items() if k in ('ask', 'notice')}
+    for key in keys:  # новая дата — напоминания по ней заново
+        asks[key] = {k: v for k, v in asks.get(key, {}).items() if k in ('ask', 'notice')}
     bank_store.save('pay_ask', asks)

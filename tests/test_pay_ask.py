@@ -12,7 +12,7 @@ cfg.__dict__.update(admin=[1], token='', GS_table='', GS_macros='')
 sys.modules['config'] = cfg
 import gspread  # noqa: E402
 gspread.service_account = lambda **kw: types.SimpleNamespace(open_by_url=lambda u: None)
-from utils import bank_store, pay_ask, pay_remind, pay_view  # noqa: E402
+from utils import bank_store, pay_ask, pay_remind, pay_view, armada_pay_rows as APR, armada_pay_write as APW  # noqa: E402
 bank_store.BASE = tempfile.mkdtemp()
 bank_store._to_sheet = lambda *a: None
 D = datetime.date
@@ -23,11 +23,9 @@ ROWS = [[''] * 16 for _ in range(7)] + [
     ['1', '01.12.2026', 'Геотех', '8 400 ₽', '5 б/д', '', '', '', '', '', '5', '815']]
 ROWS = [r + [''] * (16 - len(r)) for r in ROWS]
 W = []
-from gs import pay_calendar as pc  # noqa: E402
-pc._ws = lambda: types.SimpleNamespace(get_all_values=lambda: ROWS, acell=lambda a: types.SimpleNamespace(value='x'),
-                                       update=lambda a1, v, **k: W.append((a1, v[0][0])))
-pc.row_of_trip = lambda rows, mr: {'807': 8, '803': 9}.get(str(mr))
-pay_ask.track_ids = pay_remind.track_ids = lambda keys: '13'
+APR.rows = lambda *a, **k: ROWS
+APW.set_promised = lambda keys, d: W.append((keys if isinstance(keys, str) else ','.join(keys), d.strftime('%d.%m.%Y')))
+pay_ask.track_ids = pay_remind.track_ids = lambda keys, rows=None: '13'
 SENT = []
 
 
@@ -62,7 +60,7 @@ import utils.pay_date as pd  # noqa: E402
 _pm = pd.parse_many
 pd.parse_many = lambda t, items, today=None: _pm(t, items, D(2026, 12, 2))
 text, btns = pr.on_reply({'in_reply_to': '<m1>', 'body': '1 - 05.12 2 - 10.12'})
-assert W[-2:] == [('P8', '05.12.2026'), ('P9', '10.12.2026')] and '№78 — 05.12.2026' in text and not btns, (W, text)
+assert W[-2:] == [('807', '05.12.2026'), ('803', '10.12.2026')] and '№78 — 05.12.2026' in text and not btns, (W, text)
 assert bank_store.load('pay_ask')['807'] == {'ask': '2026-12-01', 'notice': '2026-12-03'}  # новая дата — напоминания заново
 text, btns = pr.on_reply({'in_reply_to': '<m1>', 'body': 'Передали в бухгалтерию'})
 assert 'не нашёл' in text and [b.callback_data for b in btns] == ['pdd_807', 'pdd_803'], btns

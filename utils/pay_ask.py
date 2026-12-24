@@ -12,8 +12,6 @@ from utils import bank_store
 from utils.cash_word import is_cash  # 3.12: «безналичный» — не наличные
 
 SURE = ('откуда пришла заявка', 'адрес из заявки', 'карточка заказчика')
-COL = 'P'
-HEAD = 'Обещанная дата оплаты'
 ASK = ('Добрый день!\n\nОригиналы документов вам вручены {got}. Подскажите, пожалуйста, на какую дату запланирована '
        'оплата:\n{items}{how}\n\nСпасибо!')
 HOW = '\n\nЕсли даты разные — ответьте по номерам, например: «1 — 10.12, 2 — 15.12».'
@@ -38,7 +36,7 @@ def open_row(r):
     """Не оплачено, не наличные, документы вручены, есть строка основной таблицы."""
     r = list(r) + [''] * 16
     return bool(str(r[2]).strip()) and not str(r[8]).strip() and bool(_d(r[6])) and \
-        not is_cash(r[4]) and 'отметить вручную' not in str(r[4]) and str(r[11]).strip().isdigit()
+        not is_cash(r[4]) and 'отметить вручную' not in str(r[4]) and bool(str(r[11]).strip())
     # 2.12: «Ракета» платит на карту Стукаловой в счёт аренды — по выписке не придёт, письма о сроке не шлём
 
 
@@ -136,11 +134,9 @@ def groups(rows, pick, today):
     return out
 
 
-def track_ids(keys):
-    from gs.gs import _book
-    from gs.sheets import main as sheet_main
-    z = sheet_main(_book()).col_values(26)
-    return next((str(z[int(k) - 1]).strip() for k in keys if int(k) <= len(z) and str(z[int(k) - 1]).strip()), '')
+def track_ids(keys, rows=None):
+    from utils import armada_pay_rows
+    return armada_pay_rows.track_ids(keys, rows)
 
 
 def mark(keys, what, today):
@@ -168,19 +164,16 @@ def _notice_due(r, a, today):
 
 def run(today=None):
     """Вопрос о дате, потом уведомление о сроке → строки для админа."""
-    from gs import pay_calendar as pc
+    from utils import armada_pay_rows
     today = today or datetime.date.today()
     if today.weekday() >= 5:
         return []
-    ws = pc._ws()
-    if not (ws.acell(f'{COL}7').value or '').strip():
-        ws.update(f'{COL}7', [[HEAD]])
-    out, all_rows = [], ws.get_all_values()
+    out, all_rows = [], armada_pay_rows.rows()
     for kind, pick in (('ask', _ask_due), ('notice', _notice_due)):
         for items in groups(all_rows, pick, today).values():
             keys, rows = [k for k, _ in items], [r for _, r in items]
             try:
-                to = send(keys, rows, track_ids(keys), letter(rows, kind), kind)
+                to = send(keys, rows, track_ids(keys, all_rows), letter(rows, kind), kind)
             except Exception as e:
                 from utils.mailer import CustomerEmailDisabled
                 if isinstance(e, CustomerEmailDisabled):

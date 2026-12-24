@@ -40,14 +40,19 @@ def _find(pid):
 
 
 async def toggle(query: CallbackQuery):
-    from gs import pay_calendar as pc
     _, pid, i = query.data.split('_')
     picks, key = _find(pid)
     if not key:
         return
     r = picks[key]['rows'][int(i)]
     if not r.get('paid'):
-        await run(pc.put, r['row'], 'paid', picks[key]['date'])
+        if picks[key].get('src') == 'armada':  # 24.12: оплата — в календарь АРМАДЫ
+            from utils import armada_pay_write
+            await run(armada_pay_write.mark_paid, r['row'], None, picks[key]['date'],
+                      'Оплата по выписке (подтвердил админ)', None, 'по выписке')
+        else:  # старые вопросы до перехода на АРМАДУ
+            from gs import pay_calendar as pc
+            await run(pc.put, r['row'], 'paid', picks[key]['date'])
         r['paid'] = True
         bank_store.save('pay_pick', picks)
     await query.message.edit_reply_markup(reply_markup=_markup(pid, picks[key]))

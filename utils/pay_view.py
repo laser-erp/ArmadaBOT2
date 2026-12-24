@@ -123,5 +123,5 @@ def text(rows, today=None, statuses=None):
 
 
 def calendar_text():
-    from gs import pay_calendar as pc
-    return text(pc._ws().get_all_values())
+    from utils import armada_pay_rows
+    return text(armada_pay_rows.rows())

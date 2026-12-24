@@ -16,6 +16,8 @@ def _rub(x):
 
 
 def _d(iso):
+    if isinstance(iso, (datetime.date, datetime.datetime)):
+        return iso.strftime('%d.%m')
     return f'{iso[8:10]}.{iso[5:7]}' if iso else 'без срока'
 
 
@@ -27,36 +29,20 @@ async def _to_admins(bot, text):
             logging.exception('Банк: не написали админу %s', a)
 
 
-def _paid(key, how, date=None):
-    iso = date or datetime.date.today().isoformat()
-    # 16.12 (аудит): один формат даты в docs — и paid_at, и paid; I в календаре пишем СИНХРОННО (wait=True),
-    # чтобы pay_match/pay_split в этом же проходе не разобрали тот же платёж второй раз.
-    bank_store.save_doc(key, status='paid', paid_at=iso, paid=iso, paid_by=how, paid_how=how)
-    from utils import pay_cal  # 26.11: «Дата оплаты» в календаре → статус «Оплачено» (формула листа)
-    try:
-        pay_cal.push(key, 'paid', iso, wait=True)
-    except Exception:
-        logging.exception('Оплата: не записали дату в календарь (ключ %s)', key)
-
-
 def check():
     """Синхронно (в потоке): [(текст для админов)]. Первый запуск — только запоминаем старые поступления."""
     from utils import tochka
     if not tochka.enabled():
         return []
-    out, st, docs = [], bank_store.load('state'), bank_store.load('docs')
+    out, st = [], bank_store.load('state')
     if not st.get('account'):
         st['account'], st['code'] = tochka.account()
-    for key, d in docs.items():  # 1) счета: банк сам сопоставляет оплату (ИНН + сумма + номер счёта)
-        if d.get('bill') and d.get('status') != 'paid':
-            try:
-                if tochka.bill_status(st['code'], d['bill']) == 'payment_paid':
-                    _paid(key, 'банк сопоставил со счётом')
-                    out.append(f'💰 Оплачен счёт №{d.get("bill_no")}: {d.get("name")}, {_rub(d.get("amount"))} ₽'
-                               + (f' (заказ №{d["track_id"]})' if d.get('track_id') else ''))
-            except Exception:
-                logging.exception('Точка: статус счёта %s', key)
     today = datetime.date.today()
+    try:  # 24.12: счета — по данным календаря АРМАДЫ (было docs.json бота)
+        from utils import armada_pay_bills
+        out += armada_pay_bills.check(tochka, st['code'], today.isoformat())
+    except Exception:
+        logging.exception('Счета: оплаты по данным АРМАДЫ')
     pending = st.setdefault('stm_pending', {})  # 1.12: не готовая выписка — забрать в следующий раз
     try:
         stm = tochka.statement(st['account'], (today - datetime.timedelta(days=10)).isoformat(), today.isoformat(),  # 2.12: «в обработке» бывает дольше 4 дней
@@ -96,45 +82,24 @@ def check():
     except Exception:
         logging.exception('Счета поставщиков: оплата по выписке')
     first, seen = 'seen' not in st, set(st.get('seen', []))
-    docs = bank_store.load('docs')
-    unknown = []  # 2.12: «не нашёл» — только если и календарь не узнал (было: «оплачен счёт №78» и тут же «не нашёл»)
-    matched = set()  # 16.12: id поступлений, уже разобранных по docs — в pay_match/pay_split их не отдаём
+    new_txs, matched = [], set()
     for t in tx:  # 2) выписка: поступления, которые банк к счёту не привязал (или без счёта)
         if t['id'] in seen:
             continue
-        seen.add(t['id'])
         if first:
-            continue
-        same = [k for k, d in docs.items() if d.get('inn') == t['inn'] and abs(float(d.get('amount') or 0) - float(t['amount'])) < 1]
-        from utils.pay_split import bills_in  # 7.12: «Оплата по счёту № 81» — именно этот счёт, а не первый с той же суммой
-        bills = bills_in(t.get('purpose'))
-        named = [k for k in same if str(docs[k].get('bill_no')) in bills]
-        if named:  # 7.12: «Оплата по счёту № 81» — только счёт №81 (банк его уже сопоставил — второй с той же суммой не тро
-            same = named
-        elif bills:  # 16.12 (аудит): в назначении есть номера счетов, которых нет в docs — НЕ угадываем по сумме
-            unknown.append(t)
-            continue
-        match = next((k for k in same if docs[k].get('status') != 'paid'), None)
-        if same and not match:  # банк уже сопоставил этот счёт (сообщение «Оплачен счёт №…» выше)
-            matched.add(t['id'])
-            continue
-        if match:
-            _paid(match, 'по выписке', t['date'])
-            matched.add(t['id'])
-            d = docs[match]
-            out.append(f'💰 Пришло {_rub(t["amount"])} ₽ от {t["name"]} — {d.get("name")}'
-                       + (f', заказ №{d["track_id"]}' if d.get('track_id') else '') + ' оплачен')
+            seen.add(t['id'])
         else:
-            unknown.append(t)
-    try:  # 26.11: оплаты и в «Платёжный календарь» (там и рейсы без счёта из бота) — только не разобранные по docs
-        from utils import pay_match
-        out += pay_match.run(unknown, matched)
+            new_txs.append(t)
+    try:  # 24.12: оплаты — по строкам календаря АРМАДЫ (было: docs.json + Google-лист)
+        from utils import armada_pay_match
+        out += armada_pay_match.run(new_txs, matched)
+        for t in new_txs:
+            seen.add(t['id'])
+            if t['id'] not in matched:
+                out.append(f'💰 Поступление {_rub(t["amount"])} ₽ от {t["name"]} (ИНН {t["inn"] or "—"}).\n'
+                           f'Назначение: {t["purpose"][:150]}\nСчёт или заказ не нашёл — проверьте в «💳 Оплаты».')
     except Exception:
         logging.exception('Платёжный календарь: оплаты из выписки')
-    for t in unknown:
-        if t['id'] not in matched:
-            out.append(f'💰 Поступление {_rub(t["amount"])} ₽ от {t["name"]} (ИНН {t["inn"] or "—"}).\n'
-                       f'Назначение: {t["purpose"][:150]}\nСчёт или заказ не нашёл — проверьте в «💳 Оплаты».')
     st['seen'] = sorted(seen)[-500:]
     bank_store.save('state', st)
     return out
@@ -174,13 +139,12 @@ def summary_text(balance=None):
     # и «срок сегодня» берём из «Платёжного календаря» (как /oplata), а не из docs.due.
     late, now = [], []
     try:
-        from gs import pay_calendar as pc
-        from utils import pay_view
-        for g, due, name, amount, note in pay_view.items(pc._ws().get_all_values(), today):
+        from utils import armada_pay_rows, pay_view
+        for g, due, name, amount, note in pay_view.items(armada_pay_rows.rows(), today):
             if g == 'late':
-                late.append((due, name, amount))
+                late.append((due, name, _rub(amount)))
             elif g == 'today':
-                now.append((due, name, amount))
+                now.append((due, name, _rub(amount)))
     except Exception:
         logging.exception('Сводка: просрочка по календарю — fallback на docs')
         iso = today.isoformat()
