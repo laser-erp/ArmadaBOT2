@@ -38,6 +38,11 @@ async def accept(query: CallbackQuery):
         f = meta.get('fields', {})
         await _to_admins(query.bot, f'✅ {meta.get("rider_name", "")} принял заявку на {zr.when_text(f)}: '
                                     f'{f.get("load") or "—"}. Заказ создастся, когда нажмёт «На загрузке».')
+    try:  # 24.12: факт «Принял заказ» → acceptedAt в заказ Армады (строка в «Времени по статусам»)
+        from utils import armada_accept_fact
+        armada_accept_fact.push(zid)
+    except Exception:
+        logging.exception('АРМАДА: «Принял заказ» %s', zid)
     await query.answer('Принято 👍')
     for chat, mid in ((meta.get('chat_id'), meta.get('message_id')), (meta.get('chat_id'), meta.get('remind_id'))):
         if mid:
