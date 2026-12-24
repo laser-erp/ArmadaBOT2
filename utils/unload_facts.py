@@ -85,8 +85,10 @@ def _done(rec, code):
     return False
 
 
-def _step_of(rec):
+def _step_of(rec, skip_depart=False):
     for code in STEP_CODES:
+        if skip_depart and code == 'depart':
+            continue
         if not _done(rec, code):
             return code
     return 'close'
@@ -183,12 +185,12 @@ def next_step(track_id):
         cur = pts[i] if 0 <= i < len(pts) else None
         if cur and cur.get('kind') == 'load':
             return 'loaded'   # загрузка на текущей точке: ждём «Загрузился»
-        step = _step_of(rec)
         nxt = pts[i + 1] if i + 1 < len(pts) else None
         # 24.12 (Евгений): «зачем „Убытие“, если тут же гружусь» — выгрузка и следующая загрузка
-        # на том же адресе: «Убытие» не спрашиваем, сразу состояние груза и замечания.
-        if step == 'depart' and cur and cur.get('kind') == 'unload' and nxt and _same_place(cur.get('address'), nxt.get('address')):
-            return 'condition'
+        # на том же адресе: «Убытие» не спрашиваем совсем (шаг пропускается), сразу состояние груза → замечания.
+        skip_dep = bool(cur and cur.get('kind') == 'unload' and nxt
+                        and _same_place(cur.get('address'), nxt.get('address')))
+        step = _step_of(rec, skip_dep)
         if step == 'close' and i < len(pts) - 1:
             return 'arrive'
         return step
