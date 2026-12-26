@@ -5,7 +5,7 @@
 """
 import datetime
 
-from utils import act_text, bank_store, doc_dates, zayavka_queue as zq, zayavka_store as store
+from utils import act_text, armada_docs, bank_store, doc_dates, zayavka_queue as zq, zayavka_store as store
 
 
 def key_for(zid=None, track_id=None):
@@ -125,28 +125,52 @@ def create(key, kind, term=None, number=None, extra=()):
         known = bank_store.client(info['inn'])['term']  # заявки нет — как у этого заказчика раньше
         rec.update(cond=f'{dict(act_text.TERMS).get(known, known)} с получения документов (как раньше)',
                    days=act_text.term_days(dict(act_text.TERMS).get(known, '')) or None)
-    if kind in ('bill', 'both'):
-        due = act_text.due_date(term, datetime.date.today())
-        bill = {'Positions': pos, 'totalAmount': total, 'number': use_number(number or suggest_number())}
-        bdate = doc_dates.bill_day(order, info)  # счёт — датой заявки (Евгений 26.12)
-        if bdate:
-            bill['date'] = bdate
-        if due:
-            bill['paymentExpiryDate'] = due.isoformat()
-        rec.update(bill=tochka.create_bill(st['account'], st['code'], side(info), bill), bill_no=bill['number'],
-                   due=due.isoformat() if due else '', status='waiting', term=term or '0')
-    if kind in ('act', 'both'):
-        act = {'Positions': pos, 'totalAmount': total,
-               'number': rec.get('bill_no') or doc.get('bill_no') or use_number(number or suggest_number())}
-        adate = doc_dates.act_day(order, info)  # акт — датой окончания перевозки (Евгений 26.12)
-        if adate:
-            act['date'] = adate
-        rec['act'] = tochka.create_act(st['account'], st['code'], side(info), act, rec.get('bill') or doc.get('bill'))
-        try:
-            from utils import act_armada_sync
-            act_armada_sync.mark_tracks([i['track_id'] for i in infos])
-        except Exception:
-            logging.exception('акт Точки: синхронизация в Армаду')
+    # 26.12 (Евгений: «бот не может через Армаду?»): стандартный счёт/акт создаёт АРМАДА — она сама
+    # ставит даты и сохраняет поля. Прямой Точка-API — запасной путь: нет заказа/группа/своё назначение.
+    arm = None
+    if (kind in ('bill', 'act', 'both') and not extra and str(term or '0') == '0'
+            and not bank_store.load('purpose').get(key) and order.get('id')):
+        ndoc = number or suggest_number()
+        if kind == 'act':
+            ndoc = rec.get('bill_no') or doc.get('bill_no') or ndoc
+        arm = armada_docs.issue(kind, info, order, ndoc, total)
+    if arm and (kind not in ('bill', 'both') or arm.get('billId')) \
+            and (kind not in ('act', 'both') or arm.get('actId')):
+        use_number(arm['number'])
+        if kind in ('bill', 'both'):
+            due = act_text.due_date(term, datetime.date.today())
+            rec.update(bill=arm['billId'], bill_no=arm['number'], due=due.isoformat() if due else '',
+                       status='waiting', term=term or '0')
+        if kind in ('act', 'both'):
+            rec['act'] = arm['actId']
+            try:
+                from utils import act_armada_sync
+                act_armada_sync.mark_tracks([i['track_id'] for i in infos])
+            except Exception:
+                logging.exception('акт Точки: синхронизация в Армаду')
+    else:
+        if kind in ('bill', 'both'):
+            due = act_text.due_date(term, datetime.date.today())
+            bill = {'Positions': pos, 'totalAmount': total, 'number': use_number(number or suggest_number())}
+            bdate = doc_dates.bill_day(order, info)  # счёт — датой заявки (Евгений 26.12)
+            if bdate:
+                bill['date'] = bdate
+            if due:
+                bill['paymentExpiryDate'] = due.isoformat()
+            rec.update(bill=tochka.create_bill(st['account'], st['code'], side(info), bill), bill_no=bill['number'],
+                       due=due.isoformat() if due else '', status='waiting', term=term or '0')
+        if kind in ('act', 'both'):
+            act = {'Positions': pos, 'totalAmount': total,
+                   'number': rec.get('bill_no') or doc.get('bill_no') or use_number(number or suggest_number())}
+            adate = doc_dates.act_day(order, info)  # акт — датой окончания перевозки (Евгений 26.12)
+            if adate:
+                act['date'] = adate
+            rec['act'] = tochka.create_act(st['account'], st['code'], side(info), act, rec.get('bill') or doc.get('bill'))
+            try:
+                from utils import act_armada_sync
+                act_armada_sync.mark_tracks([i['track_id'] for i in infos])
+            except Exception:
+                logging.exception('акт Точки: синхронизация в Армаду')
     if info['inn']:  # запомнить срок и реквизиты заказчика — для следующих счетов (и заказов без заявки)
         bank_store.save_client(info['inn'], name=info['customer'], req=info.get('req', {}),
                                **({'term': term} if term not in (None, '0') else {}))  # «без срока» — не затирает
