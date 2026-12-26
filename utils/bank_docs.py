@@ -5,7 +5,7 @@
 """
 import datetime
 
-from utils import act_text, bank_store, zayavka_queue as zq, zayavka_store as store
+from utils import act_text, bank_store, doc_dates, zayavka_queue as zq, zayavka_store as store
 
 
 def key_for(zid=None, track_id=None):
@@ -104,6 +104,7 @@ def create(key, kind, term=None, number=None, extra=()):
     from utils import tochka
     info = gather(key)
     infos = [info] + [gather(k) for k in extra]
+    order = doc_dates.order(info.get('track_id'))  # 26.12: даты счёта/акта — из заказа АРМАДЫ, если доступен
     st = bank_store.load('state')
     if not st.get('account'):
         st['account'], st['code'] = tochka.account()
@@ -127,6 +128,9 @@ def create(key, kind, term=None, number=None, extra=()):
     if kind in ('bill', 'both'):
         due = act_text.due_date(term, datetime.date.today())
         bill = {'Positions': pos, 'totalAmount': total, 'number': use_number(number or suggest_number())}
+        bdate = doc_dates.bill_day(order, info)  # счёт — датой заявки (Евгений 26.12)
+        if bdate:
+            bill['date'] = bdate
         if due:
             bill['paymentExpiryDate'] = due.isoformat()
         rec.update(bill=tochka.create_bill(st['account'], st['code'], side(info), bill), bill_no=bill['number'],
@@ -134,6 +138,9 @@ def create(key, kind, term=None, number=None, extra=()):
     if kind in ('act', 'both'):
         act = {'Positions': pos, 'totalAmount': total,
                'number': rec.get('bill_no') or doc.get('bill_no') or use_number(number or suggest_number())}
+        adate = doc_dates.act_day(order, info)  # акт — датой окончания перевозки (Евгений 26.12)
+        if adate:
+            act['date'] = adate
         rec['act'] = tochka.create_act(st['account'], st['code'], side(info), act, rec.get('bill') or doc.get('bill'))
         try:
             from utils import act_armada_sync
