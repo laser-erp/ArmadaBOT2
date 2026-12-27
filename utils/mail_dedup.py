@@ -10,6 +10,44 @@ from utils import bank_store
 
 KEY = 'mail_done'
 LIMIT = 5000  # сколько последних Message-ID помним
+_SEEDED = False
+
+
+def _legacy_mids():
+    """Message-ID старых заявок и ответов, обработанных до появления mail_done."""
+    import glob
+    import json
+    import os
+
+    from utils import zayavka_store
+    out = [str((rec or {}).get('message_id') or '').strip().lower()
+           for rec in bank_store.load('mail_replies').values()]
+    for path in glob.glob(os.path.join(zayavka_store.BASE, '*', 'meta.json')):
+        try:
+            with open(path, encoding='utf-8') as f:
+                mid = str(json.load(f).get('mail_message_id') or '').strip().lower()
+        except (OSError, ValueError):
+            continue
+        out.append(mid)
+    return [m for m in out if m]
+
+
+def seed():
+    """Один раз за процесс: старые письма тоже считаем обработанными, чтобы бэкап не повторил заявки."""
+    global _SEEDED
+    if _SEEDED:
+        return
+    _SEEDED = True
+    data = bank_store.load(KEY)
+    if not isinstance(data, dict):
+        data = {}
+    changed = False
+    for mid in _legacy_mids():
+        if mid not in data:
+            data[mid] = 0  # 0 — обработано до учёта; такие записи первыми уходят при обрезке
+            changed = True
+    if changed:
+        bank_store.save(KEY, data)
 
 
 def _mid(letter):
@@ -17,6 +55,7 @@ def _mid(letter):
 
 
 def seen(letter):
+    seed()
     mid = _mid(letter)
     return bool(mid) and mid in (bank_store.load(KEY) or {})
 
