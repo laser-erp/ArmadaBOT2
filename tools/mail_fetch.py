@@ -26,8 +26,9 @@ def main():
     def on_uid(uid):
         print(f'UID {uid}', file=sys.stderr, flush=True)
 
-    last, letters = mailbox.fetch_new(last_uid, folder, boxes[0], on_uid=on_uid, imap_folder=imap_folder)
-    print(json.dumps({'last': last, 'letters': letters}, ensure_ascii=False, default=str))  # 16.12: заголовок-Header не роняет чтение почты
+    stats = {}
+    last, letters = mailbox.fetch_new(last_uid, folder, boxes[0], on_uid=on_uid, imap_folder=imap_folder, stats=stats)
+    print(json.dumps({'last': last, 'letters': letters, 'stats': stats}, ensure_ascii=False, default=str))  # 16.12: заголовок-Header не роняет чтение почты
 
 
 if __name__ == '__main__':

@@ -2,14 +2,14 @@
 Читаем отдельной папкой с собственным UID-состоянием; первый запуск только запоминает max UID."""
 import logging
 
-from utils import bank_store
+from utils import bank_store, mail_guard
 
 KEY = 'info@armada.sx|hello'
 
 
 async def check_job(bot):
     from utils import mailbox, mail_proc
-    from handlers.admin.mail_watch import _one, DIR
+    from handlers.admin.mail_watch import _one, _Admins, DIR
     boxes = [b for b in mailbox.boxes() if b[1] == 'info@armada.sx']
     if not boxes:
         return
@@ -20,6 +20,7 @@ async def check_job(bot):
         res = await mail_proc.fetch_new(boxes[0], pending, DIR, timeout=120, imap_folder='hello')
         if res.get('error'):
             raise RuntimeError(res['error'])
+        pending, res = await mail_guard.check(bot, _Admins(bot), 'info@armada.sx', pending, res, DIR, key=KEY)
         last, letters = res.get('last'), res.get('letters') or []
     except Exception:
         logging.exception('Почта Hello: не прочитал папку hello')

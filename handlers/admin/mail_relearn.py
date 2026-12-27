@@ -7,7 +7,7 @@ async def _relearn(bot):
     from utils.doc_kind import kind
     from utils.zayavka_read import read, _missing
     from handlers.admin.bank_card import try_card
-    from handlers.admin.mail_watch import _Admins, _sender, _zayavka
+    from handlers.admin.mail_process import _Admins, _sender, _zayavka
     for key, rec in relearn.due():
         try:
             text, how, fields = await run(read, rec['path'])

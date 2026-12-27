@@ -8,6 +8,8 @@ import logging
 import re
 from email.utils import parseaddr
 
+from utils.mail_carrier import override as _carrier  # 27.12: «Данные перевозчика» — документ, не заявка
+
 # (адрес/домен отправителя, вид, кто)
 SENDERS = [
     (r'invoice@beeline\.ru', 'bill', 'Билайн (связь)'),
@@ -113,6 +115,9 @@ def _files_text(letter):
 def classify(letter):
     """→ {'kind', 'who', 'sum', 'due', 'short'}; kind 'work' — обычная обработка (заказчик, заявка, документы)."""
     from utils.mail_spam import known
+    carrier = _carrier(letter)  # 27.12: правило по теме/вложению сильнее нейросети и известных адресов
+    if carrier:
+        return carrier
     kind, who = by_sender(letter.get('from'), letter.get('subject'))
     # 8.12: известный поставщик (Авито, Билайн…) — по правилам, даже если бот раньше по ошибке завёл его «заказчиком»
     if not kind and (known(letter.get('from')) or known(letter.get('reply_to'))):
