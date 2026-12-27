@@ -107,6 +107,7 @@ def fetch_new(last_uid, folder_dir, box_settings=None, on_uid=None, imap_folder=
                     f.write(part.get_payload(decode=True) or b'')
                 files.append((name, path))
             out.append({'uid': uid, 'from': _text(m.get('From')), 'subject': _text(m.get('Subject')), 'files': files,
+                        'date': _text(m.get('Date')),  # 27.12: дата письма — в приём документов Армады
                         'message_id': _text(m.get('Message-ID')), 'reply_to': _text(m.get('Reply-To') or m.get('From')),
                         'in_reply_to': _text(' '.join(x for x in (m.get('In-Reply-To'), m.get('References')) if x)),
                         'body': body_text(m),

@@ -1,5 +1,5 @@
-"""Разбор одного письма из ящика заявок (вынесено из mail_watch 27.12.2026 без изменения логики:
-new='_zayavka'/'_one' не влезали в лимит 200 строк файла). mail_watch реэкспортирует эти имена."""
+"""Разбор одного письма из ящика заявок (вынесено из mail_watch 27.12.2026):
+new='_zayavka'/'_one' не влезали в лимит 200 строк файла). Вид/поля письма — из Армады (mail_armada), старый путь — фолбэк."""
 import logging
 import os
 import shutil
@@ -125,8 +125,8 @@ async def _one(bot, letter, user):
     if _own(letter):  # 26.11: наша же копия письма со счётом (Bcc себе) — не заявка и не карточка заказчика
         _drop(letter)
         return
-    from utils.mail_kind import handle as by_kind  # 7.12: счёт поставщика, уведомление, чек, реклама — не заявки
-    if await by_kind(_Admins(bot), letter):
+    from handlers.admin.mail_armada import handle as by_armada  # 27.12: вид/поля письма — из Армады (doc-intake/email); mail_kind — только фолбэк
+    if await by_armada(_Admins(bot), letter):
         _drop(letter)
         return
     from utils.mail_sigimg import strip, with_body  # 9.12: картинки подписи — не документы

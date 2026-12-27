@@ -1,6 +1,5 @@
-"""Раз в 5 минут — новые письма в ящике заявок (utils/mailbox.py): каждое вложение разбираем сами.
-Заявка → карточка админу «📧 Новая заявка из почты» с выбором водителя (дальше всё как при пересылке файла);
-карточка предприятия / договор → реквизиты в «Заказчики»; остальное — коротко «не заявка»."""
+"""Раз в 5 минут — новые письма в ящике заявок (utils/mailbox.py): письмо отправляем в Армаду (27.12.2026),
+вид/поля оттуда; заявка → карточка админу, остальное — уведомления. Армада недоступна — очередь + прежний путь."""
 import datetime
 import logging
 import os
@@ -30,6 +29,11 @@ async def check_job(bot):
         logging.exception('Почта: повторное распознавание')
     for box in mailbox.boxes():  # info@ и buh@
         await _check_box(bot, box)
+    from handlers.admin.mail_armada import retry_pending  # 27.12: письма, не ушедшие в Армаду, — из очереди
+    try:
+        await retry_pending(_Admins(bot))
+    except Exception:
+        logging.exception('Почта: повтор отправки в Армаду')
 
 
 async def _check_box(bot, box):
@@ -88,6 +92,7 @@ async def _check_box(bot, box):
             pending = last
             break
         for letter in letters:
+            letter['box'] = user  # 27.12: письмо в Армаду знает ящик (до _one); ниже ставится как раньше
             try:
                 await _one(bot, letter, user)
             except Exception:
