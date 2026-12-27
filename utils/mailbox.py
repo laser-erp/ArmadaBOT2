@@ -142,7 +142,7 @@ def thread_messages(letter, days=14):
     try:
         box = _connect(boxcfg)
         try:
-            box.select(imap_folder, readonly=True)
+            box.select('INBOX', readonly=True)  # 27.12: ветка переписки читается из INBOX (imap_folder здесь не определён — 28d949a)
             since = (datetime.date.today() - datetime.timedelta(days=days)).strftime('%d-%b-%Y')
             _, data = box.uid('search', None, 'SINCE', since)
             subj = _norm_subject(letter.get('subject'))
