@@ -22,6 +22,7 @@ async def check_job(bot):
     from utils import mailbox
     from handlers.admin.mail_check import reload_config
     reload_config()  # 30.11: новый пароль в config.py подхватывается без перезапуска
+    mail_dedup.seed()  # 27.12: старые заявки/ответы — в mail_done сразу, не дожидаясь нового письма
     os.makedirs(DIR, exist_ok=True)
     try:
         await _relearn(bot)  # 30.11: после доучивания — отложенные документы заново
