@@ -111,9 +111,18 @@ async def loaded(query: CallbackQuery, db: AsyncSession):
     if not track:  # 16.12 (аудит): без активного заказа — не ставим «loaded» и не шлём админам «едет на выгрузку: —»
         await query.message.answer('Открытого заказа нет.', reply_markup=await choose_menu(uid, db))
         return
+    from utils import armada_order_pull as aop, armada_order_text as aot
+    local_step = uf.next_step(track.id)
+    arm = aop.order(track.id, force=True)  # 28.12: что водитель уже отметил в /v
+    step = aop.next_step(track.id, local_step, arm)
     if uf.started(track.id) or trip_status.in_unload(uid):  # 15.12: шаги выгрузки уже идут — не начинаем заново
-        await query.message.answer(ut.repeat_text('loaded', uf.next_step(track.id)),
-                                   reply_markup=await choose_menu(uid, db))
+        text = aot.hint(step, arm) if step != local_step else ut.repeat_text('loaded', step)
+        await query.message.answer(text, reply_markup=await choose_menu(uid, db))
+        return
+    local_loaded = trip_status.get(uid) == 'loaded'
+    if local_step != 'loaded' and (step != local_step or (not local_loaded and arm.get('loaded'))):
+        # 28.12: в /v уже отметили загрузку/выгрузку/закрытие — не просим нажать «Загрузился» и не шлём «Когда приедете»
+        await query.message.answer(aot.hint(step, arm), reply_markup=await choose_menu(uid, db))
         return
     fields = await order_fields(uid, track)
     was_loaded = trip_status.get(uid) == 'loaded'  # повтор до прибытия — админов второй раз не дёргаем

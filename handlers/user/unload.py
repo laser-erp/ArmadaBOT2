@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config
-from utils import trip_status, unload_facts as uf, unload_text as ut
+from utils import trip_status, unload_facts as uf, unload_sync, unload_text as ut
 from utils.service import choose_menu
 
 REMARKS_STATE = 'wait_unload_remarks'
@@ -81,14 +81,9 @@ async def _guard(query, db, want):
     if not track:
         await query.message.answer('Открытого заказа нет.', reply_markup=await choose_menu(uid, db))
         return None
-    step = uf.next_step(track.id)
-    if want == 'arrive' and step == 'arrive' and not (
-            trip_status.get(uid) == 'loaded' or trip_status.in_unload(uid) or uf.started(track.id)):
-        await query.message.answer(ut.next_hint('loaded'), reply_markup=await choose_menu(uid, db))
-        return None
-    if step == want:
+    step, text = unload_sync.guard(track.id, want, uid)  # 28.12: учитываем отметки водителя в /v
+    if not text:
         return track
-    text = ut.repeat_text(want, step) if uf.is_done(track.id, want) else ut.early_text(want, step)
     await query.message.answer(text, reply_markup=await choose_menu(uid, db))
     return None
 
@@ -118,7 +113,7 @@ async def _time_step(query, db, state, want):
     from handlers.user.trip_time import ask as ask_time
     await ask_time(query.message, str(track.id), _STEP_WORD[want])  # «верно? −30 −15 +15 +30, ✏️ Поправить»
     await notify(query.bot, _STEP_NOTICE[want](await rider_name(db, query.from_user.id), track))
-    await query.message.answer(ut.next_hint(uf.next_step(track.id)),
+    await query.message.answer(unload_sync.hint(track.id),
                                reply_markup=await choose_menu(query.from_user.id, db))
 
 
@@ -153,7 +148,7 @@ async def cargo_set(query: CallbackQuery, db: AsyncSession, state: FSMContext):
     _sync(track.id)
     name = await rider_name(db, query.from_user.id)
     await notify(query.bot, ut.notice_condition(name, track))
-    await query.message.answer(f'✅ Состояние груза: {uf.CARGO_LABELS[code]}.\n{ut.next_hint(uf.next_step(track.id))}',
+    await query.message.answer(f'✅ Состояние груза: {uf.CARGO_LABELS[code]}.\n{unload_sync.hint(track.id)}',
                                reply_markup=await choose_menu(query.from_user.id, db))
 
 
@@ -211,7 +206,7 @@ async def remarks_text(message: Message, state: FSMContext, db: AsyncSession):
         await message.answer('Заказ уже закрыт — замечания не сохранены.',
                              reply_markup=await choose_menu(uid, db))
         return
-    step = uf.next_step(active.id)
+    step = unload_sync.current_step(active.id)
     if step != 'remarks':
         await state.finish()
         msg = ut.repeat_text('remarks', step) if uf.is_done(active.id, 'remarks') else ut.early_text('remarks', step)

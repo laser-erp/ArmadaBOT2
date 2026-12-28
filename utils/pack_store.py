@@ -82,31 +82,36 @@ def set_driver(name):
 
 
 def driver_files(driver):
-    """Файлы паспорта и прописки выбранного водителя (bank_store 'driver_docs')."""
+    """Паспорт и прописка: Армада (если загружены), иначе старый bank_store 'driver_docs'."""
     if not driver:
         return []
-    from utils import bank_store
-    rec = (bank_store.load('driver_docs') or {}).get(driver) or {}
-    out = []
-    for key, label in (('passport', 'Паспорт'), ('propiska', 'Прописка')):
-        path = rec.get(key)
-        if path and os.path.exists(path):
-            out.append((label, path))
-    return out
+    from utils import pack_armada
+    return pack_armada.driver_files(driver)
 
 
 def has_driver_docs():
-    from utils import bank_store
-    for rec in (bank_store.load('driver_docs') or {}).values():
-        if any((rec or {}).get(k) for k in ('passport', 'propiska')):
-            return True
-    return False
+    from utils import pack_armada
+    return pack_armada.has_docs()
 
 
 def letter(car='', driver=''):
     """(тема, вступление, [строки 📎], окончание) + [(имя вложения, путь)]."""
+    groups = grouped()
+    vu = {}
+    if driver:
+        try:
+            from utils import pack_armada
+            vu = pack_armada.vu_paths(driver)
+        except Exception:
+            vu = {}
+    if vu and not any(label == 'Водительское удостоверение' for label, _ in groups):
+        groups.append(('Водительское удостоверение', []))
+        groups.sort(key=lambda kv: LABELS.index(kv[0]) if kv[0] in LABELS else 99)
     rows, files = [], []
-    for label, paths in grouped():
+    for label, paths in groups:
+        if label == 'Водительское удостоверение':
+            paths = [p for p in (vu.get('licensePhotoFront') or (paths[0] if paths else ''),
+                                 vu.get('licensePhotoBack') or (paths[1] if len(paths) > 1 else '')) if p]
         word = any(p.lower().endswith(('.doc', '.docx')) for p in paths)
         title = label + (' ' + company.get('name') if label == 'Карточка организации' else '')
         rows.append(title + (' (Word)' if word else '') + (' — с двух сторон' if len(paths) == 2 and label in

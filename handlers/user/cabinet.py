@@ -40,8 +40,16 @@ async def cabinet(query: CallbackQuery, db: AsyncSession):
     markup = InlineKeyboardMarkup(row_width=1)
     markup.add(_btn(f'📋 Заказы за {ct.MONTHS[today.month - 1].lower()}', f'cab_m_{today.year}_{today.month}'))
     markup.add(_btn('🔙 Назад', 'menu_close'))  # 3.12 (Евгений): выйти из кабинета, а не заново главное меню
-    await _show(query, ct.cabinet(rider.username if rider else '', rider.balance if rider else 0, tracks, today, payday),
-                markup)
+    text = ct.cabinet(rider.username if rider else '', rider.balance if rider else 0, tracks, today, payday)
+    try:  # 28.12: ЗП за период — из Армады (водителю — только свою)
+        from utils.busy import run
+        from utils import payroll_text
+        extra = await run(payroll_text.summary_lines, rider.username if rider else '')
+        if extra:
+            text += '\n\n' + extra
+    except Exception:
+        pass
+    await _show(query, text, markup)
 
 
 async def orders(query: CallbackQuery, db: AsyncSession):

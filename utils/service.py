@@ -83,11 +83,14 @@ async def choose_menu(user_id, session: AsyncSession):
         for track in tracking:
             if track.status == 'active':
                 from utils import trip_status as _ts
-                from utils import unload_facts as _uf
+                from utils import unload_facts as _uf, armada_order_pull as _ap
                 # 15.12: после «Загрузился» — шаги факта разгрузки строго по порядку; меню показывает только следующий
-                loaded = _ts.get(user_id) == 'loaded' or _ts.in_unload(user_id) or _uf.started(track.id)
+                local_step = _uf.next_step(track.id)
+                arm = _ap.order(track.id)  # 28.12: меню видит отметки в /v (кэш 5 с)
+                loaded = _ap.loaded_done(track.id, _ts.get(user_id) == 'loaded' or _ts.in_unload(user_id)
+                                        or _uf.started(track.id), local_step, arm)
                 menu = main_menu_close_order(loaded=loaded,
-                                             step=_uf.next_step(track.id) if loaded else None)
+                                             step=_ap.next_step(track.id, local_step, arm) if loaded else None)
                 break
         else:
             from utils import trip_status

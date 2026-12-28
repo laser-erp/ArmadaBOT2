@@ -40,7 +40,16 @@ async def del_user_balance(query: CallbackQuery, db: AsyncSession):
     if (rider.balance or 0) > 0:
         m.add(_btn(f'Выплатить всю — {_rub(rider.balance)}', f'payout_all_{uid}'))
     m.add(_btn('Указать сумму', f'payout_{uid}'))
-    await query.message.answer(f'{rider.username}: {label(rider.balance)}.', reply_markup=m)
+    head = f'{rider.username}: {label(rider.balance)}.'
+    try:  # 28.12: ЗП за период — из Армады (источник), без расчёта в боте
+        from utils.busy import run
+        from utils import payroll_text
+        extra = await run(payroll_text.summary_lines, rider.username)
+        if extra:
+            head += '\n\n' + extra
+    except Exception:
+        pass
+    await query.message.answer(head, reply_markup=m)
 
 
 def _confirm(uid, amount):

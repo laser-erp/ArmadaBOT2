@@ -28,8 +28,12 @@ def _line(label, value=''):
 
 
 def docs(driver):
-    """ВУ и СНИЛС водителя (п. 6 приказа 390) — bank_store 'driver_docs' (вносит админ: /voditel)."""
-    return (bank_store.load('driver_docs') or {}).get(driver, {})
+    """ВУ и СНИЛС водителя (п. 6 приказа 390): карточка водителя Армады, иначе старый 'driver_docs'."""
+    try:
+        from utils import armada_driver_pull as adp
+        return adp.driver_docs(name=driver)
+    except Exception:
+        return (bank_store.load('driver_docs') or {}).get(driver, {})
 
 
 def html(no, when, car, driver, odometer, fuel, facts=None):

@@ -6,7 +6,7 @@ close_order.py (там, где заказ закрывается/начинае�
 from aiogram.types import CallbackQuery
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from utils import trip_status, unload_facts as uf, unload_text as ut
+from utils import trip_status, unload_facts as uf, unload_sync, unload_text as ut
 from utils.service import choose_menu
 
 
@@ -30,12 +30,7 @@ async def _own_active(db, uid, track_id):
 
 def not_ready_step(uid, track_id):
     """Почему ещё нельзя «Закрыть заказ»: код шага, 'loaded' (заказ ещё не «Загрузился») или None — можно."""
-    step = uf.next_step(track_id)
-    if step == 'close':
-        return None
-    if not (trip_status.get(uid) == 'loaded' or trip_status.in_unload(uid) or uf.started(track_id)):
-        return 'loaded'
-    return step
+    return unload_sync.not_ready_step(uid, track_id)  # 28.12: учитываем отметки водителя в /v
 
 
 async def ready_or_hint(query, db, track):

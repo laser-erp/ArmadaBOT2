@@ -49,6 +49,12 @@ async def send_full(bot, zid, meta, head=''):
 
 async def order_closed(bot, user_id, track_id):
     """Вызывается после «Закрыть заказ». Ошибки не мешают закрытию заказа."""
+    try:  # 28.12: заказ закрыт → ЗП из Армады; уведомление админам один раз (в фоне)
+        from utils import payroll_notice
+        payroll_notice.start(track_id)
+    except Exception:
+        import logging
+        logging.exception('ЗП: не поставили уведомление по заказу %s', track_id)
     try:
         now = datetime.datetime.now()
         from utils import bank_store  # 25.11: дата закрытия = дата выгрузки в акте

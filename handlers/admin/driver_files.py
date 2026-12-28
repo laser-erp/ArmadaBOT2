@@ -140,8 +140,22 @@ async def got(message: Message, state: FSMContext):
         logging.exception('Документы водителя: не сохранили %s %s', name, kind)
         await message.answer(f'❌ Не сохранил: {str(e)[:200]}')
         return
+    pushed = None
+    try:
+        from utils import armada_driver_write as adw
+        from utils.busy import run
+        field = {'passport': 'passportPhoto', 'propiska': 'passportRegPhoto'}.get(kind)
+        data = adw.file_data_url(path) if field else ''
+        if data:
+            pushed = bool((await run(adw.save, name, **{field: data})).get('ok'))
+    except Exception:
+        import logging
+        logging.exception('Документы водителя: не записали в Армаду %s %s', name, kind)
+        pushed = False
     await state.set_state('drv_f_menu')
-    await message.answer(f'✅ {KINDS[kind]} водителя {name} сохранён. Он автоматически уйдёт в «Данных перевозчика».')
+    note = '' if pushed is None else (' В карточке водителя в Армаде обновлено.' if pushed
+                                     else ' В Армаду не записал — файл остался в боте.')
+    await message.answer(f'✅ {KINDS[kind]} водителя {name} сохранён. Он автоматически уйдёт в «Данных перевозчика».{note}')
     await _show(message, state, name, uid)
 
 
@@ -164,7 +178,7 @@ async def clear(query: CallbackQuery, state: FSMContext):
         rec.pop(key, None)
     docs[name] = rec
     bank_store.save('driver_docs', docs)
-    await query.message.answer('🗑 Паспорт и прописка убраны.')
+    await query.message.answer('🗑 Паспорт и прописка убраны из бота. Фото в карточке водителя в Армаде не менял — правьте в /a или /v.')
     await _show(query.message, state, name, data.get('drv_uid'))
 
 

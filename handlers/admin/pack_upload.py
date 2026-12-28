@@ -8,7 +8,7 @@ from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, Message
 
 import config
-from utils import pack_store
+from utils import pack_armada, pack_store
 from utils.busy import run
 
 STS, VU = 'СТС', 'Водительское удостоверение'
@@ -26,7 +26,7 @@ REQUIRED = [('Договор аренды ТС', 1), (STS, 2), (VU, 2), ('Кар
 
 def missing(skip=()):
     """Шаги недостающего (Евгений 26.11: «не проверяет, что ещё не заполнено из пакета»)."""
-    have = {label: len(p) for label, p in pack_store.grouped()}
+    have = pack_armada.counts()
     out = []
     for label, need in REQUIRED:
         if label not in skip and have.get(label, 0) < need:
@@ -35,7 +35,7 @@ def missing(skip=()):
 
 
 def status():
-    have = {label: len(p) for label, p in pack_store.grouped()}
+    have = pack_armada.counts()
     rows = []
     for label, need in REQUIRED:
         n = have.get(label, 0)
@@ -67,7 +67,7 @@ async def menu(query: CallbackQuery):
     m.add(_btn(f'👤 Водитель в письме: {who or "не выбран"}', 'pk_drv'))
     if have:
         m.add(_btn('📋 Всё заново по шагам', 'pk_all'), _btn('🗑 Очистить всё', 'pk_clear'))
-    await query.message.answer(text + '\n\nЧто загрузить?', reply_markup=m)
+    await query.message.answer(text + '\n\nЧто загрузить?\nВУ и паспорт бот берёт из Армады (карточка водителя), если там загружены.', reply_markup=m)
 
 
 async def pick_driver(query: CallbackQuery):
@@ -145,8 +145,20 @@ async def got_file(message: Message, state: FSMContext):
         return
     path = pack_store.add(steps[i][0], ext)
     await item.download(destination_file=path)
-    await run(pack_store.shrink, path)  # фото 5–6 МБ → ~0,5 МБ; HEIC (iPhone) → JPEG, если есть pillow-heif
-    await message.answer(f'📁 Принял: {steps[i][1]}.')
+    path = await run(pack_store.shrink, path)  # фото 5–6 МБ → ~0,5 МБ; HEIC (iPhone) → JPEG, если есть pillow-heif
+    note = ''
+    if steps[i][0] == VU:
+        from utils import armada_driver_write as adw
+        who = pack_armada.target()
+        field = 'licensePhotoBack' if 'оборот' in steps[i][1] else 'licensePhotoFront'
+        data = adw.file_data_url(path)
+        if who and data:
+            res = await run(adw.save, who, **{field: data})
+            note = (' · В карточке водителя в Армаде обновлено.' if res.get('ok')
+                    else ' · В Армаду не записал — файл остался в боте.')
+        else:
+            note = ' · В Армаду не записал: выберите водителя или загрузите фото в карточке.'
+    await message.answer(f'📁 Принял: {steps[i][1]}.{note}')
     await state.update_data(pk_i=i + 1)
     await _ask(message, state)
 

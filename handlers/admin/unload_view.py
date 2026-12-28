@@ -17,7 +17,7 @@ def _kb(tid):
 async def view_text(track):
     from handlers.admin.order_card import _route
     from handlers.admin.orders_list import _who
-    from utils import unload_facts as uf, unload_text as ut
+    from utils import armada_order_pull as aop, unload_facts as uf, unload_sync, unload_text as ut
     who = await run(_who, track)
     route = await run(_route, track)
     head = f'📦 Заказ №{track.id} · {track.time or ""}' + (f' · {who}' if who else '')
@@ -25,11 +25,14 @@ async def view_text(track):
     if route and route != '—':
         lines.append(f'Маршрут: {route}')
     lines.append(ut.admin_block(track.id, full=True))
-    step = uf.next_step(track.id)
-    if not uf.has_facts(track.id):
+    arm = aop.order(track.id)  # 28.12: факт из Армады (водитель мог отметить в /v)
+    step = unload_sync.current_step(track.id, arm)
+    has = uf.has_facts(track.id) or bool(arm.get('loaded') or arm.get('unload_arrived')
+                                         or arm.get('cargo_handed') or arm.get('closed'))
+    if not has:
         lines.append('Водитель ещё не отмечал выгрузку — данных нет.')
     elif step != 'close':
-        lines.append(f'⚠️ Шаги выгрузки пройдены не все: следующий — «{uf.STEP_LABELS[step]}».')
+        lines.append(f'⚠️ Шаги выгрузки пройдены не все: следующий — «{uf.STEP_LABELS.get(step, step)}».')
     return '\n'.join(lines)
 
 

@@ -55,7 +55,17 @@ def admin_block(track_id, full=False):
         rem = rec.get('remarks') or ''
         if len(rem) > 160:
             rows[-1] = f'• Замечания: {rem[:159]}… (полностью — /razgruzka {track_id})'
-    return '\n'.join(['🚚 Факт разгрузки:'] + rows)
+    try:  # 28.12: факт Армады — видно, что водитель уже отметил в /v
+        from utils import armada_order_pull as aop, armada_order_text as aot
+        arm = aot.status_line(aop.order(track_id))
+    except Exception:
+        arm = ''
+    try:  # 28.12: ЗП водителя — из Армады (правило 35), отдельной строкой карточки/«Зарплата»
+        from utils import payroll_text
+        pay = payroll_text.order_line(track_id)
+    except Exception:
+        pay = ''
+    return '\n'.join(['🚚 Факт разгрузки:'] + rows + ([arm] if arm else []) + ([pay] if pay else []))
 
 
 def etrn_lines(track_id):

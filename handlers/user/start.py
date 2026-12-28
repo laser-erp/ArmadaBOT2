@@ -11,6 +11,11 @@ from utils import trip_status
 
 async def _user_start_handler(message: Message, state: FSMContext, db: AsyncSession, uid=None):
     uid = uid if uid is not None else message.from_user.id
+    try:  # 28.12: /start — свежий статус заказа из Армады
+        from utils import armada_order_pull
+        armada_order_pull.invalidate()
+    except Exception:
+        pass
     markup = await choose_menu(uid, db)
     await message.answer_photo(open('photo/logo_welcome.png', 'rb'),
                                caption='<b>\u0414\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c \u0432 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0443 "\u0410\u0440\u043c\u0430\u0434\u0430"!</b>', parse_mode='HTML',
@@ -63,8 +68,14 @@ async def departed(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     st = trip_status.get(uid)
     if active:  # 16.12: заказ уже создан (загрузился / шаги выгрузки) — «Выехал» не откатывает статус
         track = max(active, key=lambda t: t.id)
-        loaded = st == 'loaded' or st in trip_status.UNLOAD or uf.started(track.id)
-        await query.message.answer(f'Заказ №{track.id} уже идёт. ' + ut.next_hint(uf.next_step(track.id) if loaded else 'loaded'),
+        from utils import armada_order_pull as aop, armada_order_text as aot
+        local_step = uf.next_step(track.id)
+        arm = aop.order(track.id, force=True)  # 28.12: отметки в /v видны боту
+        loaded = aop.loaded_done(track.id, st == 'loaded' or st in trip_status.UNLOAD or uf.started(track.id),
+                                 local_step, arm)
+        step = aop.next_step(track.id, local_step, arm)
+        await query.message.answer(f'Заказ №{track.id} уже идёт. ' +
+                                   (aot.hint(step, arm) if loaded else ut.next_hint('loaded')),
                                    reply_markup=await choose_menu(uid, db))
         return
     was_departed = st == 'departed'
@@ -101,11 +112,16 @@ async def loading(query: CallbackQuery, state: FSMContext, db: AsyncSession):
     active = [t for t in await get_all_tracks_by_user_id(db, uid) if t.status == 'active']
     if active:  # 11.12: второй заказ не создаём — сразу показываем, что делать дальше
         from utils import unload_facts as uf, unload_text as ut  # 15.12: подсказка — какой шаг сейчас
-        step = uf.next_step(active[0].id)
+        from utils import armada_order_pull as aop, armada_order_text as aot
+        local_step = uf.next_step(active[0].id)
         st = getattr(trip_status, 'get', lambda uid: None)(uid)
-        loaded = st == 'loaded' or st in getattr(trip_status, 'UNLOAD', ()) or uf.started(active[0].id)
+        arm = aop.order(active[0].id, force=True)  # 28.12: отметки в /v видны боту
+        loaded = aop.loaded_done(active[0].id, st == 'loaded' or st in getattr(trip_status, 'UNLOAD', ())
+                                 or uf.started(active[0].id), local_step, arm)
+        step = aop.next_step(active[0].id, local_step, arm)
         markup = await choose_menu(uid, db)
-        await query.message.answer(f'Заказ №{active[0].id} уже создан. {ut.next_hint("loaded" if not loaded else step)}',
+        await query.message.answer(f'Заказ №{active[0].id} уже создан. ' +
+                                   (aot.hint(step, arm) if loaded else ut.next_hint('loaded')),
                                    reply_markup=markup)
         return
     data = await state.get_data()
