@@ -9,7 +9,7 @@ from aiogram import Dispatcher
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Message
 
 import config
-from utils import bank_store, company, customer_chat as cc
+from utils import bank_bill_view, bank_store, company, customer_chat as cc
 from utils.busy import run
 from utils import back_btn
 
@@ -26,7 +26,7 @@ def buttons(kind, ref):
 
 def _bank_files(key):
     from utils import pdf_brand, tochka
-    doc, code = bank_store.load('docs').get(key, {}), bank_store.load('state').get('code')
+    doc, code = bank_bill_view.doc_for(key), bank_store.load('state').get('code')
     out = []
     for k, title in (('bill', 'Счёт'), ('act', 'Акт')):
         if doc.get(k):
@@ -54,7 +54,7 @@ def files(kind, ref):
         name = f'Заявка {f.get("date", "")} подписана {company.get("file_name")}{os.path.splitext(p)[1]}'.replace('  ', ' ')
         return 'Подписанная договор-заявка', ([(name, open(p, 'rb').read())] if p and os.path.exists(p) else []), f.get('inn', '')
     if kind == 'bk':
-        doc = bank_store.load('docs').get(ref, {})
+        doc = bank_bill_view.doc_for(ref)
         return f'Счёт и акт №{doc.get("bill_no", "")}', _bank_files(ref), doc.get('inn', '')
     return '', [], ''
 

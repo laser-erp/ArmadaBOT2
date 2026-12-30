@@ -9,7 +9,7 @@ from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, InputFile, Message
 
 import config
-from utils import act_text, bank_store
+from utils import act_text, bank_bill_view, bank_store
 from utils.busy import busy, run
 
 KIND = {'b': 'bill', 'a': 'act', '2': 'both'}
@@ -32,21 +32,20 @@ async def menu(message, key, head=''):
     from utils.doc_key import find  # 9.12: счёт мог быть выставлен «с другой стороны» (по заказу / по заявке) — показать его
     key = await run(find, key)
     info = await run(bank_docs.gather, key)
-    doc = bank_store.load('docs').get(key, {})
+    doc, arm = await run(bank_bill_view.menu_state, key, info)
     m = InlineKeyboardMarkup(row_width=2)
-    if not doc.get('bill'):
+    if not bank_bill_view.has_bill(doc, arm):
         m.insert(_btn('🧾 Счёт', f'bk_b_{key}'))
-    if not doc.get('act'):
+    if not bank_bill_view.has_act(doc, arm):
         m.insert(_btn('📄 Акт', f'bk_a_{key}'))
-    if not doc.get('bill') and not doc.get('act'):
+    if not bank_bill_view.has_bill(doc, arm) and not bank_bill_view.has_act(doc, arm):
         m.add(_btn('🧾 + 📄 Счёт и акт', f'bk_2_{key}'))
-    if doc.get('bill') or doc.get('act'):  # 8.12 (Евгений: «отправить счёт и акт на почту ещё раз» — кнопки не было)
+    if bank_bill_view.email_ready(doc, arm):  # 30.12: счёт есть и не оплачен из аванса
         m.add(_btn('📧 Отправить заказчику на почту', f'bkm_{key}'))
     m.add(_btn('✏️ Изменить назначение платежа', f'bkpu_{key}'))  # 7.12 (Евгений)
     m.row(_btn('Не нужно', 'bk_no'), _btn('🔙 Назад', 'menu_close'))  # 7.12 (Евгений): «тоже нет кнопки НАЗАД»
-    done = ''.join([f'\n✅ Счёт №{doc["bill_no"]} выставлен' if doc.get('bill') else '',
-                    '\n✅ Акт создан' if doc.get('act') else ''])
-    if info.get('track_id') and not doc.get('bill'):  # 2.12: заказ за наличные — счёт и акт не нужны (Ракета)
+    done = bank_bill_view.done_text(doc, arm)
+    if info.get('track_id') and not bank_bill_view.has_bill(doc, arm):  # 2.12: заказ за наличные — счёт и акт не нужны (Ракета)
         from utils import trip_state
         if (await run(trip_state.state, info['track_id']))['cash']:
             done += '\n💵 Оплата наличными — счёт и акт не нужны. Выставляйте, только если заказчик просит.'
@@ -60,11 +59,10 @@ async def choose(query: CallbackQuery, state: FSMContext):
     _, k, key = query.data.split('_', 2)
     from utils.doc_key import find  # 9.12: старая кнопка из чата — тоже не даёт выставить второй счёт
     key = await run(find, key)
-    doc = bank_store.load('docs').get(key, {})
-    if (KIND[k] == 'bill' and doc.get('bill')) or (KIND[k] == 'act' and doc.get('act')) \
-            or (KIND[k] == 'both' and (doc.get('bill') or doc.get('act'))):
-        await query.message.answer(f'ℹ️ По этому заказу уже выставлено: {"счёт №" + str(doc.get("bill_no", "")) if doc.get("bill") else ""}'
-                                   f'{" и " if doc.get("bill") and doc.get("act") else ""}{"акт" if doc.get("act") else ""}. Второй не создаю.')
+    doc, arm = await run(bank_bill_view.menu_state, key)
+    bill, act = bank_bill_view.has_bill(doc, arm), bank_bill_view.has_act(doc, arm)
+    if (KIND[k] == 'bill' and bill) or (KIND[k] == 'act' and act) or (KIND[k] == 'both' and (bill or act)):
+        await query.message.answer(bank_bill_view.already_text(doc, arm))
         await menu(query.message, key)
         return
     await state.update_data(bk_key=key, bk_kind=KIND[k], bk_req_ok=False, bk_extra=None)

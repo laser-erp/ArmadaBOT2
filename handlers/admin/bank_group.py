@@ -9,19 +9,24 @@ from utils.busy import run
 
 
 def others(key):
-    """Другие заказы этого заказчика (по ИНН) без счёта → [(ключ, номер заказа)]."""
-    from utils import bank_docs, bank_store, zayavka_queue as zq
+    """Другие заказы этого заказчика (по ИНН) без счёта → [(ключ, номер заказа)].
+    Счёт — по Армаде (правило 35): есть ли в Точке счёт заказа (tochkaBillId/Number);
+    Армада недоступна — как раньше, по локальному docs.bill."""
+    from utils import armada_bills, bank_docs, bank_store, zayavka_queue as zq
     inn = bank_docs.gather(key).get('inn')
     if not inn:
         return []
-    docs, out = bank_store.load('docs'), []
+    docs, cand = bank_store.load('docs'), []
     for _, m in zq._all():
         t = m.get('track_id')
         if t and (m.get('fields') or {}).get('inn') == inn and zq.full(m):
             k = bank_docs.key_for(track_id=t)
-            if k != key and not (docs.get(k) or {}).get('bill') and (k, str(t)) not in out:
-                out.append((k, str(t)))
-    return out
+            if k != key and not (docs.get(k) or {}).get('bill') and (k, str(t)) not in cand:
+                cand.append((k, str(t)))
+    arms = armada_bills.states([t for _, t in cand]) if cand else None
+    if arms is None:
+        return cand
+    return [(k, t) for k, t in cand if not armada_bills.bill(arms.get(t))]
 
 
 async def ask(message, state: FSMContext):

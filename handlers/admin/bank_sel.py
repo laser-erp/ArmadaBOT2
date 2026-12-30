@@ -7,7 +7,8 @@ from aiogram import Dispatcher
 from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
-from utils import bank_store
+from utils import bank_bill_view, bank_store
+from utils.busy import run
 
 
 def driver_files(doc):
@@ -41,7 +42,7 @@ def chosen(data, key, all_ids):
 
 async def _all(state, key):
     data = await state.get_data()
-    doc = bank_store.load('docs').get(key, {})
+    doc = await run(bank_bill_view.doc_for, key)
     return doc, items(doc, driver_files(doc), data.get('bkm_scans', {}).get(key, [])), data
 
 

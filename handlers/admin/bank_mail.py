@@ -3,7 +3,7 @@ from aiogram import Dispatcher
 from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from utils import bank_store
+from utils import bank_bill_view, bank_store
 from utils.busy import run
 from utils import company  # 1.12: данные своей компании (utils/company.py)
 
@@ -38,7 +38,7 @@ async def mail(query: CallbackQuery, state: FSMContext):
 async def mail_to(query: CallbackQuery, state: FSMContext):
     from utils import mailer
     _, kind, key = query.data.split('_', 2)
-    doc = bank_store.load('docs').get(key, {})
+    doc = await run(bank_bill_view.doc_for, key)
     await query.message.edit_reply_markup(reply_markup=None)
     await state.update_data(bk_key=key)
     if kind == 'c':
@@ -65,7 +65,7 @@ async def got_mail(message: Message, state: FSMContext):
         await message.answer('Не похоже на почту. Напишите ещё раз, например buh@company.ru, или «отмена».')
         return
     key = (await state.get_data())['bk_key']
-    bank_store.save_client(bank_store.load('docs').get(key, {}).get('inn'), email=address)
+    bank_store.save_client((await run(bank_bill_view.doc_for, key)).get('inn'), email=address)
     await state.reset_state(with_data=False)
     await _send_mail(message, key, address, state)
 
@@ -78,7 +78,7 @@ async def _send_mail(message, key, address, state=None, mine=False):
     if not mine and armada_email.blocked(address):  # 17.12: почта заказчику отключена в карточке контрагента АРМАДЫ
         await message.answer('🔕 Письма заказчику отключены в АРМАДЕ (карточка контрагента).')
         return
-    doc, code = bank_store.load('docs').get(key, {}), bank_store.load('state').get('code')
+    doc, code = await run(bank_bill_view.doc_for, key), bank_store.load('state').get('code')
     data = (await state.get_data()) if state else {}
     from handlers.admin.bank_sel import items, chosen
     its = items(doc, driver_files(doc), data.get('bkm_scans', {}).get(key, []))
@@ -154,7 +154,7 @@ async def _to_chat(message, key, state):
     import os
     from aiogram.types import InputFile
     from utils import pdf_brand, tochka
-    doc, code = bank_store.load('docs').get(key, {}), bank_store.load('state').get('code')
+    doc, code = await run(bank_bill_view.doc_for, key), bank_store.load('state').get('code')
     sent = 0
     try:
         data = (await state.get_data()) if state else {}

@@ -7,7 +7,8 @@ from aiogram import Dispatcher
 from aiogram.dispatcher import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from utils import bank_store
+from utils import bank_bill_view, bank_store
+from utils.busy import run
 
 
 def _btn(text, data):
@@ -80,7 +81,7 @@ def send_markup(key, doc, has_sel):
 async def _state(state, key):
     from handlers.admin.bank_sel import driver_files
     data = await state.get_data()
-    doc = bank_store.load('docs').get(key, {})
+    doc = await run(bank_bill_view.doc_for, key)
     return doc, groups(doc, driver_files(doc), data.get('bkm_scans', {}).get(key, [])), data
 
 
